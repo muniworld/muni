@@ -1,3 +1,4 @@
 /target
 .cargo/config.toml
 __pycache__
+bridges/godot_cart/.godot/
