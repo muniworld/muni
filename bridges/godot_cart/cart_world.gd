@@ -7,7 +7,6 @@ extends Node
 ## surfaces. The bridge in bridges/godot_cart.py sends one command per line of JSON
 ## over TCP; this scene answers with the measured values, then waits for the next.
 
-const HZ := 60
 const CART_HALF := 0.3  # half of the cart, in metres, along the rail
 const PERSON_RADIUS := 0.2
 const KP := 2000.0  # the motor's position gain, in N/m

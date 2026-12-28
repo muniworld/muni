@@ -58,17 +58,16 @@ class Channel:
 
 
 def start_godot(port):
-    executable = options.godot
-    found = shutil.which(executable)
-    if found:
-        executable = found
+    executable = shutil.which(options.godot)
+    if not executable:
+        sys.exit(f"Godot 4 was not found. Install it, or give its path with --godot. Tried: {options.godot}")
     command = [executable]
     # A .cmd or .bat needs the command interpreter, as on any Windows machine.
     if os.path.splitext(executable)[1].lower() in (".cmd", ".bat"):
         command = [os.environ.get("COMSPEC", "cmd.exe"), "/c", executable]
     process = subprocess.Popen(
         command
-        + ["--headless", "--path", str(HERE / "godot_cart"), "res://cart_world.tscn", "--", str(port)],
+        + ["--headless", "--fixed-fps", "60", "--path", str(HERE / "godot_cart"), "res://cart_world.tscn", "--", str(port)],
         # Godot must never write to this process's stdout: the protocol lives there.
         stdout=subprocess.DEVNULL,
     )

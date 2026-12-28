@@ -7,7 +7,7 @@ Programs that are the world of a Muni agent. They speak the [world protocol](../
 | [`muni_world.py`](muni_world.py) | A helper of a few lines for Python. Copy it next to your own simulator |
 | [`room.py`](room.py) | A room with thick walls and people in it, for [`examples/room.muni`](../examples/room.muni) |
 | [`mujoco_cart.py`](mujoco_cart.py) | A cart with weight and a limited motor in the [MuJoCo](https://mujoco.org) physics engine, for [`examples/cart.muni`](../examples/cart.muni) |
-| [`godot_cart.py`](godot_cart.py) | The same cart in [Godot](https://godotengine.org), run headless, for [`examples/cart.muni`](../examples/cart.muni) |
+| [`godot_cart.py`](godot_cart.py) | The same cart as a [Godot](https://godotengine.org) scene that computes its own motion, run headless, for [`examples/cart.muni`](../examples/cart.muni) |
 
 From the root of this repository:
 
