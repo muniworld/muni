@@ -61,6 +61,24 @@ relation floats {
 - The author may choose `gauge.b` as the reference instead. The relation stays the same, and only the margin moves to the other side.
 - A view that no relation connects to the reference is not covered, and the proof says nothing about it.
 
+**The reference can change too.** Its zero can slide, and it can be calibrated again or replaced. A relation holds between two readings of the same moment, and not between a reading and something that stands still. So both may move, as long as they stay within the relation:
+
+- **It slides, but never far.** The relation covers that as it is. The `drift` of each gauge has to include how fast its own zero can slide.
+- **It slides further with time.** Then the relation can depend on how long ago it was calibrated, if that is sensed:
+
+  ```muni
+  sense calibration.age: time in 0h..1000h drift up tick
+  relation gauges {
+    assume gauge.b - gauge.a <= 1Nm
+    assume gauge.b - gauge.a <= 0.2Nm when calibration.age <= 24h
+  }
+  ```
+
+  Right after a calibration the agent may go closer to the limit, and later it has to keep the larger margin.
+- **It is replaced, or jumps.** If the reading changes by more than its `drift`, that is a broken assumption, and the fallback runs.
+
+If every view slides together, no comparison shows it, and Muni cannot notice either. Only a view that does not slide with them can.
+
 ### 2. A drift that depends on the situation
 
 ```muni
@@ -84,7 +102,7 @@ invariant neutral {
 
 `size(...)` is the strength of what results when waves of the same frequency meet. `at` gives the phase of each one.
 
-- **Only differences between phases matter.** `at 0deg` and `at 120deg` mean the same as `at 40deg` and `at 160deg`. A phase is a reading against a reference, as with the gauges. Any reference will do, but all phases in one `size` must share it. There is no phase "in itself".
+- **Only differences between phases matter.** `at 0deg` and `at 120deg` mean the same as `at 40deg` and `at 160deg`. A phase is a reading against a reference, as with the gauges. Any reference will do, but all phases in one `size` must share it. There is no phase "in itself". If the reference itself turns, all phases turn with it, and the result stays the same.
 - **A phase that is known roughly** is a range, as in `right.draw at 110deg..130deg`. The result must hold for all of it.
 - **A phase that is sensed** is a quantity, as in `right.draw at phase`.
 - **A phase that is not known** is left out. Then the wave counts in full, as if it were in step with everything else. Not knowing the relation is allowed, and it costs the most.
@@ -158,6 +176,7 @@ For the other two parts:
 
 - **Are waves enough, or should Muni describe quantum states too?** This draft proposes waves only.
 - **A phase goes round.** From 359 to 0 degrees is a small step, but `drift` sees a jump of 359. A sensed phase that can pass 0 needs a kind of range that closes on itself.
+- **Can a relation widen steadily**, and not only in steps, as in "0.01 Nm more for every hour"? It would be a straight line and could be proved, but it needs units such as torque per time.
 - **A lower limit**, such as "the two loudspeakers must be heard". The allowed values then surround a hole, and one set of straight lines cannot describe that. It could be split into cases.
 - **How fine should sectors and directions be?** Finer ones prove more and take longer. The compiler could start coarse and refine only where the proof fails.
 - **What should a counterexample show?** It should name the strengths and phases, and not one of 24 lines that nobody wrote.
