@@ -7,7 +7,7 @@ type R<T> = Result<T, Diagnostic>;
 
 const ITEMS: &[&str] = &[
     "state", "intent", "tick", "confidence", "sense", "var", "start", "action", "reflex",
-    "fallback", "perceive", "symbol", "invariant", "goal", "guard", "use",
+    "fallback", "perceive", "symbol", "invariant", "goal", "guard", "use", "relation",
 ];
 /// Items that belong to an agent and not to a part of it.
 const AGENT_ONLY: &[&str] = &["state", "intent", "tick", "confidence", "symbol", "use"];
@@ -195,7 +195,8 @@ impl Parser {
             let both = self.expr()?;
             (up, down) = (Some(both.clone()), Some(both));
         }
-        Ok(Some(Drift { up, down, span: start.to(self.prev_span()) }))
+        let when = if self.eat_word("when") { self.compares()? } else { vec![] };
+        Ok(Some(Drift { up, down, when, span: start.to(self.prev_span()) }))
     }
     fn at_direction(&self) -> bool {
         let after = |n: usize| self.toks.get(self.pos + n).map(|t| &t.0);
@@ -205,6 +206,7 @@ impl Parser {
                 Some(Tok::Sym(s)) => *s == "(",
                 // The next line can begin with a word that is not reserved.
                 Some(Tok::Ident(w)) if w == "tick" => !matches!(after(2), Some(Tok::Sym(":"))),
+                Some(Tok::Ident(w)) if w == "relation" => !after(2).is_some_and(is_free_name),
                 Some(Tok::Ident(w)) => w != "link" && !RESERVED.contains(&w.as_str()),
                 _ => false,
             }
@@ -334,6 +336,9 @@ impl Parser {
                     ends.push(self.quantity()?);
                 }
                 let drift = self.drift()?;
+                if let Some(c) = drift.as_ref().and_then(|d| d.when.first()) {
+                    return Err(Diagnostic::error(c.span(), "the `drift` of a `link` cannot depend on the situation"));
+                }
                 team.links.push(Link { ends, drift, span: start.to(self.prev_span()) });
             } else if self.at_word("start") || self.at_word("invariant") {
                 match self.item()? {
@@ -415,7 +420,10 @@ impl Parser {
                 let ty = self.simple_name("a type such as `length`")?;
                 self.expect_word("in")?;
                 let range = self.range()?;
-                let drift = self.drift()?;
+                let mut drift = vec![];
+                while let Some(d) = self.drift()? {
+                    drift.push(d);
+                }
                 Item::Sense { name, ty, range, drift }
             }
             "var" => {
@@ -524,6 +532,23 @@ impl Parser {
                 }
                 self.expect("}")?;
                 Item::Invariant { name, asserts }
+            }
+            "relation" => {
+                let name = self.simple_name("a name for the relation")?;
+                self.expect("{")?;
+                let mut assumes = vec![];
+                while !self.at("}") {
+                    if self.at_word("assert") {
+                        return Err(self.unexpected("`assume`")
+                            .help("a `relation` is assumed about the world. What the agent promises belongs in an `invariant`"));
+                    }
+                    self.expect_word("assume")?;
+                    let claim = self.compare()?;
+                    let when = if self.eat_word("when") { self.compares()? } else { vec![] };
+                    assumes.push(Assert { claim, when });
+                }
+                self.expect("}")?;
+                Item::Relation { name, assumes }
             }
             _ => {
                 let name = self.simple_name("a name for the goal")?;

@@ -1,5 +1,5 @@
 use muni_compiler::linear::{Lin, Var};
-use muni_compiler::model::{Action, Agent, Assert, Condition, Intend, Kind, Rule, RuleTrigger};
+use muni_compiler::model::{Action, Agent, Assert, Condition, Drift, Intend, Kind, Rule, RuleTrigger};
 use muni_compiler::{Domain, IntentState, Rat, Report};
 use muni_interfaces::{
     CandidateRecord, Command, CueQuery, CueRecord, IntuitionLayer, TickRecord, Verdict, World,
@@ -85,6 +85,9 @@ impl<'a> Executor<'a> {
         }
         if let Some(c) = agent.start.iter().find(|c| !holds(c, &values, &[])) {
             return Err(StartError::NotReady(c.text.clone()));
+        }
+        if let Some(r) = agent.relations.iter().find(|r| !kept(r, &values, &values)) {
+            return Err(StartError::NotReady(r.claim.text.clone()));
         }
         let n = agent.quantities.len();
         Ok(Executor { agent, last: values.clone(), values, allowed: vec![None; n], unknown: vec![false; n], tick: 0 })
@@ -214,6 +217,13 @@ impl<'a> Executor<'a> {
                 }
             }
         }
+        for r in &self.agent.relations {
+            // A reading that is missing or impossible was reported already.
+            let known = |c: &Condition| c.atom.expr.terms.keys().all(|v| !matches!(v, Var::Now(i) if self.unknown[*i]));
+            if r.when.iter().chain([&r.claim]).all(known) && !kept(r, &self.last, &self.values) {
+                record.breaches.push(format!("`{}` is not true, but `relation {}` assumes it", r.claim.text, r.invariant));
+            }
+        }
     }
 
     fn candidates(&self, intuition: &mut dyn IntuitionLayer, record: &mut TickRecord) -> Vec<Candidate<'a>> {
@@ -297,7 +307,16 @@ impl<'a> Executor<'a> {
                     }
                     self.allowed[i] = Some(match drift {
                         None => range,
-                        Some(d) => {
+                        Some(mut d) => {
+                            for l in &q.limits {
+                                let mut applies = true;
+                                for c in &l.when {
+                                    applies &= truth(c, &before, &[])?;
+                                }
+                                if applies {
+                                    d = Drift { up: tighter(d.up, l.drift.up)?, down: tighter(d.down, l.drift.down)? };
+                                }
+                            }
                             let moved = before[i].add(change)?;
                             let lo = d.down.map_or(Some(range.0), |d| clamp(moved.sub(d)?, range))?;
                             let hi = d.up.map_or(Some(range.1), |d| clamp(moved.add(d)?, range))?;
@@ -341,11 +360,24 @@ fn eval(e: &Lin, values: &[Rat], args: &[Rat]) -> Option<Rat> {
 
 /// False if the condition cannot be evaluated exactly, which is the safe answer.
 pub(crate) fn holds(c: &Condition, values: &[Rat], args: &[Rat]) -> bool {
+    truth(c, values, args).unwrap_or(false)
+}
+
+/// `None` if the condition cannot be evaluated exactly.
+fn truth(c: &Condition, values: &[Rat], args: &[Rat]) -> Option<bool> {
     use muni_compiler::linear::Rel;
-    eval(&c.atom.expr, values, args).is_some_and(|v| match c.atom.rel {
+    eval(&c.atom.expr, values, args).map(|v| match c.atom.rel {
         Rel::Ge => !v.is_neg(),
         Rel::Gt => v.is_pos(),
         Rel::Eq => v.is_zero(),
+    })
+}
+
+/// The smaller of two limits, where `None` is no limit. Fails if they cannot be compared.
+pub(crate) fn tighter(a: Option<Rat>, b: Option<Rat>) -> Option<Option<Rat>> {
+    Some(match (a, b) {
+        (Some(a), Some(b)) => Some(if a.checked_cmp(b)?.is_le() { a } else { b }),
+        (a, b) => a.or(b),
     })
 }
 
@@ -389,7 +421,7 @@ pub(crate) fn shorten(agent: &Agent, last: &[Rat], values: &mut [Rat]) {
     }
     let truths = |values: &[Rat]| -> Vec<bool> {
         let ranges = agent.quantities.iter().zip(values).map(|(q, v)| q.range.is_none_or(|r| within(*v, r)));
-        let claims = agent.asserts.iter().map(|a| kept(a, last, values));
+        let claims = agent.asserts.iter().chain(&agent.relations).map(|a| kept(a, last, values));
         ranges.chain(claims).collect()
     };
     let before = truths(values);

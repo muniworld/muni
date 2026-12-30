@@ -4,10 +4,10 @@
 //! senses by no more than its `drift`. Here that assumption is proved for every
 //! linked quantity, and the invariants of the team for every combination of actions.
 
-use super::{advice, assume, at_start, atoms_of_params, drifting, goal, mentioned, one_tick_later, ranges, start_problem, too_large, transition, Claim, Problem, Proof};
+use super::{advice, always, at_start, atoms_of_params, drifting, goal, mentioned, next_moment, one_tick_later, related, relations_stay_possible, start_problem, too_large, Claim, Problem, Proof};
 use crate::diag::{Diagnostic, Severity};
 use crate::linear::{Atom, Lin, Var};
-use crate::model::{Action, Agent, Assert, Kind};
+use crate::model::{Action, Agent, Assert, Condition, Kind};
 use crate::proof::prover::{self, Outcome};
 use crate::team::Team;
 use std::collections::BTreeSet;
@@ -40,12 +40,16 @@ fn prove_all(team: &Team, agents: &[Agent], diags: &mut Vec<Diagnostic>, proofs:
         goal(joint, &start, &a.claim.atom, &a.when, at_start, claim, diags, proofs)?;
     }
 
-    let mut now = Problem { atoms: ranges(joint, Var::Now, false)?, splits: vec![] };
-    for a in &joint.asserts {
-        assume(a, &mut now)?;
-    }
+    let now = always(joint)?;
     let mut left = MAX_COMBINATIONS;
     assumptions(team, agents, &now, &mut left, diags, proofs)?;
+    // Each member can keep a relation possible alone, and all of them together not.
+    for r in &joint.relations {
+        for choice in combinations(team, agents, &movers_of(team, agents, &mentioned(r)), &mut left)? {
+            let action = team.together(&choice)?;
+            relations_stay_possible(joint, &action, &running(&now, &action)?, std::slice::from_ref(r), diags, proofs)?;
+        }
+    }
     for a in &team.asserts {
         invariant(team, agents, a, &now, &mut left, diags, proofs)?;
     }
@@ -63,6 +67,13 @@ fn running(now: &Problem, action: &Action) -> Option<Problem> {
     Some(p)
 }
 
+/// Everyone who can change one of these quantities.
+fn movers_of(team: &Team, agents: &[Agent], about: &BTreeSet<usize>) -> Vec<usize> {
+    let movers: BTreeSet<usize> = about.iter().flat_map(|q| team.movers(agents, *q)).collect();
+    // Without movers the environment can still change it, during any action.
+    if movers.is_empty() { vec![0] } else { movers.into_iter().collect() }
+}
+
 fn invariant(
     team: &Team,
     agents: &[Agent],
@@ -72,15 +83,13 @@ fn invariant(
     diags: &mut Vec<Diagnostic>,
     proofs: &mut Vec<Proof>,
 ) -> Option<()> {
-    // Only what the claim is about can make it false.
-    let about = mentioned(a);
-    let movers: BTreeSet<usize> = about.iter().flat_map(|q| team.movers(agents, *q)).collect();
-    // Without movers the environment can still change it, during any action.
-    let movers = if movers.is_empty() { vec![0] } else { movers.into_iter().collect() };
+    // Only what the claim is about can make it false. Relations can say more about that.
+    let about = related(&team.joint, mentioned(a));
+    let movers = movers_of(team, agents, &about);
     for choice in combinations(team, agents, &movers, left)? {
         let action = team.together(&choice)?;
         let mut step = running(now, &action)?;
-        transition(&team.joint, &action, &mut step, |q| about.contains(&q))?;
+        next_moment(&team.joint, &action, &mut step, &about)?;
         let help = (movers.len() > 1).then(|| {
             "all of them can act in the same tick, so each must leave room for what the others do".to_string()
         });
@@ -124,22 +133,28 @@ fn assumptions(
                 if let Kind::Sense { drift: Some(own) } = shared.kind {
                     change = change.add(&drifting(link.joint, own, &mut p)?)?;
                 }
+                // The member knows the conditions of a limit by its own names.
+                let place = |v| if let Var::Now(i) = v { Var::Now(member.places[i]) } else { v };
+                let placed = |c: &Condition| Condition { atom: c.atom.rename(place), ..c.clone() };
+                let limits = seen.limits.iter().map(|l| (l.drift, l.when.iter().map(placed).collect()));
                 let mut claims = vec![];
-                if let Some(up) = allowed.up {
-                    let text = format!("{} rises by at most {}", shared.name, shared.dim.show(up));
-                    claims.push((Atom::ge(&Lin::constant(up), &change)?, text));
+                for (allowed, when) in [(allowed, vec![])].into_iter().chain(limits) {
+                    if let Some(up) = allowed.up {
+                        let text = format!("{} rises by at most {}", shared.name, shared.dim.show(up));
+                        claims.push((Atom::ge(&Lin::constant(up), &change)?, text, when.clone()));
+                    }
+                    if let Some(down) = allowed.down {
+                        let text = format!("{} falls by at most {}", shared.name, shared.dim.show(down));
+                        claims.push((Atom::ge(&change.add(&Lin::constant(down))?, &Lin::default())?, text, when));
+                    }
                 }
-                if let Some(down) = allowed.down {
-                    let text = format!("{} falls by at most {}", shared.name, shared.dim.show(down));
-                    claims.push((Atom::ge(&change.add(&Lin::constant(down))?, &Lin::default())?, text));
-                }
-                for (atom, text) in claims {
+                for (atom, text, when) in claims {
                     let help = format!(
                         "`{}` relies on this: give `{}` a larger `drift` in `{}`, or let the others change it less",
                         member.name, seen.name, agent.name
                     );
                     let claim = Claim { text: &text, span: link.span, action: action.as_ref(), help: Some(help) };
-                    goal(&team.joint, &p, &atom, &[], |v| v, claim, diags, proofs)?;
+                    goal(&team.joint, &p, &atom, &when, |v| v, claim, diags, proofs)?;
                 }
             }
         }

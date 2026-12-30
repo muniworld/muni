@@ -87,6 +87,7 @@ sense water: temperature in 0degC..150degC
   drift up 1degC when level >= 50cm
 ```
 
+- The conditions are about sensed quantities, because the world does not know what a `var` is.
 - Every limit whose `when` was true at the beginning of the tick applies. If several do, the tightest one counts.
 - A limit without `when` always applies. If no limit applies, the quantity can move anywhere in its range, as in [RFC 0010](0010-drift-in-one-direction.md).
 
@@ -113,7 +114,7 @@ A condition such as "the level is low" is true or false. It has no phase, and tw
 
 ### Names
 
-`relation`, `assume`, `size` and `at` should have their meaning only where they are an error today, as with `up` and `down`. No existing program should change its meaning. This has not been tried with a parser yet.
+`relation`, `assume`, `size` and `at` should have their meaning only where they are an error today, as with `up` and `down`. No existing program should change its meaning. For `relation` and `assume` this was tried: constants with these names still work. For `size` and `at` it was not tried yet.
 
 ## Why this is safe
 
@@ -136,7 +137,27 @@ The relation itself stays a declaration. If the electrician puts both chargers o
 
 ## What was tried
 
-There is no prototype of the syntax. The claims that `size` would become were written out by a script and given to today's compiler, with 24 directions.
+### Relations and drift
+
+A prototype has both, in agents, parts and members of a team. The kernel did not change.
+
+- All tests pass without a change to them, including the [programs of earlier versions](../compatibility/).
+- The arm with two gauges, the floats, the stove and the calibration from above are proved with their relation or limit, and rejected without it. The calibration is also rejected if the action may start 0.1 Nm closer to the limit.
+- 4,000 random programs with two sensors, four kinds of relations and a drift that depends on the other sensor: 387 were accepted, 168 of them only thanks to the relation and 28 only thanks to the drift. Each ran six times in a world that was written separately. It lists every next moment that the program assumes to be possible, and picks extreme or random ones. No invariant broke, and there always was a next moment.
+- 12 mistakes were planted in the prototype, such as a relation that may contradict an action, or a limit that applies in every situation. At first the tests missed two of them. With two more tests, every one of the 12 is noticed.
+
+The prototype also showed what check 2 is for. If an action moves one gauge by 3 Nm and the relation allows 1 Nm between them, the program is rejected:
+
+```text
+error: cannot prove that `a - b <= 1Nm` from `relation gauges` holds after `push`
+   = help: a relation is assumed, so no action may contradict it. Let the action change both sides, or make the relation wider
+```
+
+In a team, each member can keep a relation possible alone while all of them together do not. That is checked too, for every combination of actions.
+
+### Interference
+
+There is no prototype of `size`. The claims that it would become were written out by a script and given to today's compiler, with 24 directions.
 
 | Program | Result |
 | :--- | :--- |
@@ -158,12 +179,6 @@ If the action is allowed at every phase, it is rejected, as it should be.
 
 100,000 random sums of two or three waves, with exact phases and with ranges of up to 30 degrees: the true size was never above what the polygon allows. For exact phases it was at most 1.03% too careful.
 
-For the other two parts:
-
-- With `assume` written as an invariant, the two floats are rejected today, because the agent cannot prove what the world does.
-- An arm with two gauges is rejected when the limit is on one gauge and the action asks the other. With the relation added by hand to `requires`, it is proved.
-- The stove is rejected with a drift of 5 degC and proved with 1 degC. The drift that depends on the level was not tried, because it cannot be written today.
-
 ## Alternatives
 
 - **Only relations and drift, without `size`.** The language stays smaller. Whoever needs interference adds up the strengths, which is safe and far too careful, or writes 24 lines of cosines by hand, where a wrong sign is easy to miss.
@@ -179,5 +194,6 @@ For the other two parts:
 - **A lower limit**, such as "the two loudspeakers must be heard". The allowed values then surround a hole, and one set of straight lines cannot describe that. It could be split into cases.
 - **How fine should sectors and directions be?** Finer ones prove more and take longer. The compiler could start coarse and refine only where the proof fails.
 - **What should a counterexample show?** It should name the strengths and phases, and not one of 24 lines that nobody wrote.
-- **Should a team have relations?** Two members can sense one thing with different instruments. Today a `link` makes them the same quantity.
+- **Should a team have relations of its own?** Two members can sense one thing with different instruments. Today a `link` makes them the same quantity. The prototype knows only relations inside one member, and the `drift` of a `link` cannot depend on the situation.
+- **Should a limit depend on a `var`?** "While the heater is off, it warms up more slowly" would be useful. But then the world depends on what the agent believes, and that belief has to be true.
 - **One RFC or three?** The three parts can be decided and built one by one. Relations and the drift are smaller and useful without interference.

@@ -144,7 +144,7 @@ pub enum Item {
     Intent(Name),
     Tick(Expr),
     Confidence(Expr),
-    Sense { name: Name, ty: Name, range: Range, drift: Option<Drift> },
+    Sense { name: Name, ty: Name, range: Range, drift: Vec<Drift> },
     Var { name: Name, ty: Name, range: Option<Range>, init: Expr },
     Start(Vec<Compare>),
     /// Also required by every action that does not change what it is about.
@@ -158,6 +158,8 @@ pub enum Item {
     Symbol { name: Name, trials: Option<u64>, rules: Vec<When>, span: Span },
     Invariant { name: Name, asserts: Vec<Assert> },
     Goal { name: Name, prefers: Vec<Compare> },
+    /// What is assumed about how sensed quantities belong together.
+    Relation { name: Name, assumes: Vec<Assert> },
 }
 
 #[derive(Clone, Debug)]
@@ -208,6 +210,8 @@ pub struct Team {
 pub struct Drift {
     pub up: Option<Expr>,
     pub down: Option<Expr>,
+    /// The limit applies only where all of these were true at the beginning of the tick.
+    pub when: Vec<Compare>,
     pub span: Span,
 }
 

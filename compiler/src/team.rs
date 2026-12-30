@@ -7,7 +7,7 @@
 use crate::ast;
 use crate::diag::{closest, Diagnostic, Span};
 use crate::linear::{Lin, Var};
-use crate::model::{duplicate, expect_dim, overflow, Action, Agent, Assert, Condition, Cx, Drift, Effect, Fallback, Kind, Param, Quantity, R};
+use crate::model::{duplicate, expect_dim, overflow, Action, Agent, Assert, Condition, Cx, Drift, Effect, Fallback, Kind, Limit, Param, Quantity, R};
 use crate::rational::Rat;
 use crate::units::{self, Dim, RATIO};
 use std::collections::BTreeMap;
@@ -123,6 +123,8 @@ fn join(l: &ast::Link, ends: &[(usize, usize)], members: &[Member], agents: &[Ag
     let mut out = of(ends[owner]).clone();
     out.name = l.ends[owner].text.clone();
     out.span = l.span;
+    // What a member assumes about it is proved, and does not limit the others.
+    out.limits = vec![];
     if owners.is_empty() {
         let help = "write what happens without the members, as in `drift 0.1m`, or `drift 0m` if nothing does";
         let drift = drift.ok_or_else(|| Diagnostic::error(l.span, "how far can this move by itself in one tick?").help(help))?;
@@ -213,6 +215,7 @@ pub(crate) fn resolve(src: &str, t: &ast::Team, agents: &[Agent], consts: &BTree
         fallback: Fallback::default(),
         rules: vec![],
         asserts: vec![],
+        relations: vec![],
         goals: vec![],
         span: t.name.span,
         ..lead.clone()
@@ -237,6 +240,15 @@ pub(crate) fn resolve(src: &str, t: &ast::Team, agents: &[Agent], consts: &BTree
         joint.start.extend(all(&agent.start));
         for a in &agent.asserts {
             joint.asserts.push(Assert { invariant: own(&a.invariant), claim: placed(&a.claim), when: all(&a.when) });
+        }
+        for a in &agent.relations {
+            joint.relations.push(Assert { invariant: own(&a.invariant), claim: placed(&a.claim), when: all(&a.when) });
+        }
+        for (q, quantity) in agent.quantities.iter().enumerate() {
+            if !links.iter().any(|l| l.ends.contains(&(m, q))) {
+                cx.quantities[member.places[q]].limits =
+                    quantity.limits.iter().map(|l| Limit { drift: l.drift, when: all(&l.when) }).collect();
+            }
         }
         member.first_action = joint.actions.len();
         for a in &agent.actions {

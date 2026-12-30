@@ -34,6 +34,8 @@ pub struct Agent {
     pub fallback: Fallback,
     pub rules: Vec<Rule>,
     pub asserts: Vec<Assert>,
+    /// What is assumed about how sensed quantities belong together.
+    pub relations: Vec<Assert>,
     pub goals: Vec<Goal>,
     pub span: Span,
     /// Position of the closing brace, where new items can be added.
@@ -77,7 +79,16 @@ pub struct Quantity {
     pub dim: Dim,
     pub kind: Kind,
     pub range: Option<(Rat, Rat)>,
+    /// More limits on the drift, each only in some situations.
+    pub limits: Vec<Limit>,
     pub span: Span,
+}
+
+/// A drift that applies only where all conditions were true at the beginning of the tick.
+#[derive(Clone, Debug)]
+pub struct Limit {
+    pub drift: Drift,
+    pub when: Vec<Condition>,
 }
 
 /// How far a quantity can move by itself in one tick. `None` means any distance.
@@ -446,8 +457,21 @@ impl Cx<'_> {
                 Item::Sense { name, ty, range, drift } => {
                     let dim = self.ty(ty)?;
                     let range = Some(self.range(range, dim)?);
-                    let drift = drift.as_ref().map(|d| self.drift(d, dim)).transpose()?;
-                    self.add_quantity(name, dim, Kind::Sense { drift }, range)?;
+                    // Several limits without a condition all apply, so the tightest counts.
+                    let mut always: Option<Drift> = None;
+                    for d in drift {
+                        let limit = if d.when.is_empty() { self.drift(d, dim)? } else { Drift { up: None, down: None } };
+                        let so_far = always.unwrap_or(Drift { up: None, down: None });
+                        let least = |a: Option<Rat>, b: Option<Rat>| match (a, b) {
+                            (Some(a), Some(b)) => a.checked_cmp(b).map(|o| Some(if o.is_le() { a } else { b })),
+                            (a, b) => Some(a.or(b)),
+                        };
+                        always = Some(Drift {
+                            up: least(so_far.up, limit.up).ok_or_else(|| overflow(d.span))?,
+                            down: least(so_far.down, limit.down).ok_or_else(|| overflow(d.span))?,
+                        });
+                    }
+                    self.add_quantity(name, dim, Kind::Sense { drift: always }, range)?;
                 }
                 Item::Var { name, ty, range, init } => {
                     let dim = self.ty(ty)?;
@@ -456,6 +480,17 @@ impl Cx<'_> {
                     self.add_quantity(name, dim, Kind::Var { init }, range)?;
                 }
                 _ => {}
+            }
+        }
+        // A limit can ask about a quantity that is declared later.
+        for (item, _) in &items {
+            let Item::Sense { name, drift, .. } = item else { continue };
+            let i = self.find_quantity(name)?;
+            for d in drift.iter().filter(|d| !d.when.is_empty()) {
+                let when = self.conditions(&d.when)?;
+                self.only_sensed(&when, "what limits a `drift` must be sensed")?;
+                let drift = self.drift(d, self.quantities[i].dim)?;
+                self.quantities[i].limits.push(Limit { drift, when });
             }
         }
         let missing = |what: &str, help: &str| {
@@ -504,6 +539,7 @@ impl Cx<'_> {
             fallback,
             rules: vec![],
             asserts: vec![],
+            relations: vec![],
             goals: vec![],
             span: a.name.span,
             close: a.close,
@@ -600,6 +636,7 @@ impl Cx<'_> {
         if let Item::Perceive { name, .. }
         | Item::Symbol { name, .. }
         | Item::Invariant { name, .. }
+        | Item::Relation { name, .. }
         | Item::Goal { name, .. } = item
         {
             if !names.insert(name.text.clone()) {
@@ -623,6 +660,13 @@ impl Cx<'_> {
                     });
                 }
             }
+            Item::Relation { name, assumes } => {
+                for x in assumes {
+                    let (claim, when) = (self.condition(&x.claim)?, self.conditions(&x.when)?);
+                    self.only_sensed(when.iter().chain([&claim]), "a `relation` is about sensed quantities")?;
+                    out.relations.push(Assert { invariant: name.text.clone(), claim, when });
+                }
+            }
             Item::Goal { name, prefers } => {
                 out.goals.push(Goal { name: name.text.clone(), prefer: self.conditions(prefers)? });
             }
@@ -631,11 +675,26 @@ impl Cx<'_> {
         Ok(())
     }
 
+    /// A `var` is up to the agent, so nothing about it is simply assumed.
+    fn only_sensed<'c>(&self, cs: impl IntoIterator<Item = &'c Condition>, why: &str) -> R<()> {
+        for c in cs {
+            let var = c.atom.expr.terms.keys().find_map(|v| match v {
+                Var::Now(i) if matches!(self.quantities[*i].kind, Kind::Var { .. }) => Some(&self.quantities[*i].name),
+                _ => None,
+            });
+            if let Some(name) = var {
+                return Err(Diagnostic::error(c.span, format!("{why}, and `{name}` is a `var`"))
+                    .help("what the agent does with a `var` can be proved, so write an `invariant` about it"));
+            }
+        }
+        Ok(())
+    }
+
     fn add_quantity(&mut self, n: &Name, dim: Dim, kind: Kind, range: Option<(Rat, Rat)>) -> R<()> {
         if self.quantities.iter().any(|q| q.name == n.text) || self.consts.contains_key(&n.text) {
             return Err(duplicate(n));
         }
-        self.quantities.push(Quantity { name: n.text.clone(), dim, kind, range, span: n.span });
+        self.quantities.push(Quantity { name: n.text.clone(), dim, kind, range, limits: vec![], span: n.span });
         Ok(())
     }
 
