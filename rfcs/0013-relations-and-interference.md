@@ -1,6 +1,6 @@
 # RFC 0013: Relations and interference
 
-Status: relations and the drift that depends on the situation are accepted, and interference is proposed
+Status: accepted
 
 ## Problem
 
@@ -161,7 +161,7 @@ In a team, each member can keep a relation possible alone while all of them toge
 
 ### Interference
 
-This was measured with a prototype too. It has `size` in agents, parts and members of a team. Again the kernel did not change, and no existing test had to.
+This was measured with a prototype too, before this part was accepted. It has `size` in agents, parts and members of a team. Again the kernel did not change, and no existing test had to.
 
 | Program | Result |
 | :--- | :--- |

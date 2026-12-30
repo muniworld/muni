@@ -205,6 +205,26 @@ The switch can go off right after a decision, so "no torque while it is off" can
 
 - `last` works for every `sense` and `var`, in the invariants of agents, parts and teams. `requires`, rules and goals cannot use it.
 - At the start, `last x` is `x`. It goes back one tick and not further.
+
+### Interference
+
+```muni
+invariant neutral {
+  assert size(left.draw at 0deg + right.draw at 120deg) <= 17A
+}
+```
+
+`size(...)` is the strength of what results when waves of the same frequency meet, such as alternating currents, sounds or vibrations. `at` gives the phase of each one. In step they add up, and opposite ones cancel.
+
+- Only the differences between phases matter. All phases in one `size` need the same reference, and any will do.
+- A phase can be known (`at 120deg`), known roughly (`at 110deg..130deg`), or sensed (`at phase`). A sum needs parentheses, as in `at (phase + 10deg)`. If it is not known, leave out `at`, and the wave counts in full.
+- Strengths cannot be negative. An opposite wave is one at 180 degrees.
+- `size` can only have an upper limit, in an `assert`, and stands alone on its side. The `when` after it is free, but cannot contain `size`.
+- **Leave some room.** The proof encloses a circle with straight lines. Fixed phases need almost no room, and a sensed phase about 3%. If there is too little, the compiler says that it is "too close to be sure".
+- In one `size`, only one difference between phases can be sensed. A sensed phase cannot go round from 359 to 0 degrees in a small step, because `drift` sees a jump.
+- `size` and `at` are not reserved words.
+
+[`examples/fans.muni`](../examples/fans.muni) uses a sensed phase.
 - `last` is not a reserved word. In front of another name in an invariant it has this meaning, and everywhere else it can be a name.
 
 ## Parts
