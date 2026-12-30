@@ -229,6 +229,7 @@ pub(crate) fn resolve(src: &str, t: &ast::Team, agents: &[Agent], consts: &BTree
         }
         let place = |v| match v {
             Var::Now(i) => Var::Now(member.places[i]),
+            Var::Last(i) => Var::Last(member.places[i]),
             other => other,
         };
         let placed = |c: &Condition| Condition { atom: c.atom.rename(place), ..c.clone() };

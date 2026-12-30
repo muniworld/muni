@@ -136,3 +136,15 @@ fn large_teams_are_refused_and_not_guessed() {
     let source = format!("{}{team}", &GARAGE[..GARAGE.find("team Garage").unwrap()]);
     assert!(errors(&source).contains("not proved: this proof is too large"), "{}", errors(&source));
 }
+
+#[test]
+fn a_team_can_look_back() {
+    let with = |claim: &str| GARAGE.replacen("assert left.draw + right.draw <= 24A", &format!("assert left.draw + right.draw <= 24A\n    assert {claim}"), 1);
+    let sum = "left.draw + right.draw - last left.draw - last right.draw";
+    let rises = |by: &str| errors(&with(&format!("{sum} <= {by}")));
+    // Alone a charger adds less than both of them together.
+    let most = (1..=32).find(|n| rises(&format!("{n}A")).is_empty()).expect("some number is enough");
+    let alone = (1..=32).find(|n| errors(&with(&format!("left.draw - last left.draw <= {n}A"))).is_empty()).unwrap();
+    assert!(alone < most, "{alone} {most}");
+    assert!(rises(&format!("{}A", most - 1)).contains("cannot prove"));
+}

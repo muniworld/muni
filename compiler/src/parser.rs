@@ -23,7 +23,7 @@ const MAX_DEPTH: usize = 64;
 const MAX_CHAIN: usize = 100;
 
 pub fn parse(src: &str) -> R<File> {
-    let mut p = Parser { toks: lex(src)?, pos: 0, depth: 0 };
+    let mut p = Parser { toks: lex(src)?, pos: 0, depth: 0, in_assert: false };
     let mut file = File::default();
     loop {
         if p.at_word("const") {
@@ -50,10 +50,17 @@ pub fn parse(src: &str) -> R<File> {
     }
 }
 
+/// Whether a name can start with this word.
+fn is_free_name(t: &Tok) -> bool {
+    matches!(t, Tok::Ident(w) if !RESERVED.contains(&w.as_str()))
+}
+
 struct Parser {
     toks: Vec<(Tok, Span)>,
     pos: usize,
     depth: usize,
+    /// Only invariants look back. Anywhere else `last` is a name like any other.
+    in_assert: bool,
 }
 
 impl Parser {
@@ -94,7 +101,12 @@ impl Parser {
         hit
     }
     fn unexpected(&self, wanted: &str) -> Diagnostic {
-        Diagnostic::error(self.span(), format!("expected {wanted}, found {}", self.peek().describe()))
+        let d = Diagnostic::error(self.span(), format!("expected {wanted}, found {}", self.peek().describe()));
+        let after_last = self.pos > 0 && matches!(&self.toks[self.pos - 1].0, Tok::Ident(w) if w == "last");
+        if after_last && is_free_name(self.peek()) {
+            return d.help("`last` goes back one tick, and it can only be used in an `invariant`");
+        }
+        d
     }
     fn expect(&mut self, sym: &str) -> R<Span> {
         if self.at(sym) {
@@ -249,6 +261,12 @@ impl Parser {
             let e = self.expr()?;
             self.expect(")")?;
             return Ok(e);
+        }
+        if self.in_assert && self.at_word("last") && self.toks.get(self.pos + 1).is_some_and(|t| is_free_name(&t.0)) {
+            self.bump();
+            let name = self.quantity()?;
+            let span = start.to(name.span);
+            return Ok(Expr::Last(Box::new(Expr::Ref(name)), span));
         }
         if matches!(self.peek(), Tok::Ident(_)) {
             return Ok(Expr::Ref(self.quantity()?));
@@ -498,8 +516,10 @@ impl Parser {
                 let mut asserts = vec![];
                 while !self.at("}") {
                     self.expect_word("assert")?;
+                    self.in_assert = true;
                     let claim = self.compare()?;
                     let when = if self.eat_word("when") { self.compares()? } else { vec![] };
+                    self.in_assert = false;
                     asserts.push(Assert { claim, when });
                 }
                 self.expect("}")?;

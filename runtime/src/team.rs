@@ -1,4 +1,4 @@
-use crate::executor::{holds, shorten, Executor, Halt, StartError};
+use crate::executor::{holds, kept, shorten, Executor, Halt, StartError};
 use muni_compiler::model::Kind;
 use muni_compiler::team::Team;
 use muni_compiler::{Rat, Report};
@@ -12,6 +12,7 @@ use muni_interfaces::{Command, CueQuery, IntuitionLayer, Reading, TeamRecord, Wo
 pub struct TeamExecutor<'a> {
     team: &'a Team,
     members: Vec<Executor<'a>>,
+    last: Vec<Rat>,
     tick: u64,
 }
 
@@ -72,7 +73,7 @@ impl<'a> TeamExecutor<'a> {
         if let Some(c) = team.joint.start.iter().find(|c| !holds(c, &exact, &[])) {
             return Err(StartError::NotReady(c.text.clone()));
         }
-        Ok(TeamExecutor { team, members, tick: 0 })
+        Ok(TeamExecutor { team, members, last: exact, tick: 0 })
     }
 
     pub fn team(&self) -> &Team {
@@ -87,12 +88,13 @@ impl<'a> TeamExecutor<'a> {
                 joint[*place] = *v;
             }
         }
-        shorten(&self.team.joint, &mut joint);
+        shorten(&self.team.joint, &self.last, &mut joint);
         for (m, ex) in self.team.members.iter().zip(&mut self.members) {
             for (place, v) in m.places.iter().zip(ex.values_mut()) {
                 *v = joint[*place];
             }
         }
+        self.last = joint;
     }
 
     /// Runs one tick of every member.
@@ -122,7 +124,7 @@ impl<'a> TeamExecutor<'a> {
         }
         let exact: Option<Vec<Rat>> = values.iter().copied().collect();
         let invariants_hold = exact.is_some_and(|v| {
-            (self.team.asserts.iter()).all(|a| holds(&a.claim, &v, &[]) || !a.when.iter().all(|w| holds(w, &v, &[])))
+            self.team.asserts.iter().all(|a| kept(a, &self.last, &v))
         });
         // One broken assumption is enough: the proof is about all of them together.
         let covered = invariants_hold && records.iter().all(|r| r.breaches.is_empty() && r.invariants_hold);

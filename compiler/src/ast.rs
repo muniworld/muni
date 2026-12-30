@@ -15,6 +15,8 @@ pub struct Name {
 pub enum Expr {
     Number(Rat, Dim, Span),
     Ref(Name),
+    /// `last x`, the value one tick earlier. In a part, `x` can turn out to be a number.
+    Last(Box<Expr>, Span),
     Neg(Box<Expr>, Span),
     Bin(Box<Expr>, char, Box<Expr>),
 }
@@ -22,7 +24,7 @@ pub enum Expr {
 impl Expr {
     pub fn span(&self) -> Span {
         match self {
-            Expr::Number(_, _, s) | Expr::Neg(_, s) => *s,
+            Expr::Number(_, _, s) | Expr::Neg(_, s) | Expr::Last(_, s) => *s,
             Expr::Ref(n) => n.span,
             Expr::Bin(a, _, b) => a.span().to(b.span()),
         }
@@ -37,6 +39,7 @@ impl fmt::Display for Expr {
         match self {
             Expr::Number(v, d, _) => f.write_str(&d.show(*v)),
             Expr::Ref(n) => f.write_str(&n.text),
+            Expr::Last(e, _) => write!(f, "last {e}"),
             Expr::Neg(e, _) => write!(f, "-{}", group(e, is_bin(e))),
             Expr::Bin(a, op @ ('+' | '-'), b) => write!(f, "{a} {op} {}", group(b, is_sum(b))),
             Expr::Bin(a, op, b) => write!(f, "{} {op} {}", group(a, is_sum(a)), group(b, is_bin(b))),

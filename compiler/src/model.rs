@@ -298,6 +298,13 @@ impl Cx<'_> {
                     Typed { lin: Lin::var(Var::Now(i)), dim: self.quantities[i].dim }
                 }
             }
+            ast::Expr::Last(e, _) => {
+                let t = self.expr(e)?;
+                let Some(Var::Now(i)) = t.lin.terms.keys().next().copied() else {
+                    return Err(Diagnostic::error(span, format!("`{e}` never changes, so it has no earlier value")));
+                };
+                Typed { lin: Lin::var(Var::Last(i)), dim: t.dim }
+            }
             ast::Expr::Neg(e, _) => {
                 let t = self.expr(e)?;
                 Typed { lin: t.lin.scale(Rat::int(-1)).ok_or_else(|| overflow(span))?, dim: t.dim }

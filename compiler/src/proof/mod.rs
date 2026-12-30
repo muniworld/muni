@@ -66,7 +66,7 @@ fn prove_all(agent: &Agent, diags: &mut Vec<Diagnostic>, proofs: &mut Vec<Proof>
     }
     for a in &agent.asserts {
         let claim = Claim { text: &a.claim.text, span: a.claim.span, action: None, help: None };
-        goal(agent, &start, &a.claim.atom, &a.when, |v| v, claim, diags, proofs)?;
+        goal(agent, &start, &a.claim.atom, &a.when, at_start, claim, diags, proofs)?;
     }
     for (_, text, span, atom) in var_ranges(agent, Var::Now)? {
         goal(agent, &start, &atom, &[], |v| v, Claim { text: &text, span, action: None, help: None }, diags, proofs)?;
@@ -95,16 +95,12 @@ fn prove_all(agent: &Agent, diags: &mut Vec<Diagnostic>, proofs: &mut Vec<Proof>
                     .help("its `requires` contradicts the invariants or the declared ranges"),
             );
         }
-        let next = |v| match v {
-            Var::Now(i) => Var::Next(i),
-            other => other,
-        };
         for a in &agent.asserts {
             let about = mentioned(a);
             let mut after = step.clone();
             transition(agent, action, &mut after, |q| about.contains(&q))?;
             let claim = Claim { text: &a.claim.text, span: a.claim.span, action: Some(action), help: None };
-            goal(agent, &after, &a.claim.atom, &a.when, next, claim, diags, proofs)?;
+            goal(agent, &after, &a.claim.atom, &a.when, one_tick_later, claim, diags, proofs)?;
         }
         for (i, text, span, atom) in var_ranges(agent, Var::Next)? {
             let mut after = step.clone();
@@ -223,8 +219,30 @@ fn var_ranges(agent: &Agent, var: fn(usize) -> Var) -> Option<Vec<(usize, String
     Some(out)
 }
 
-/// Adds `claim when conditions` to what is known.
+/// At the beginning nothing was different before.
+fn at_start(v: Var) -> Var {
+    match v {
+        Var::Last(i) => Var::Now(i),
+        other => other,
+    }
+}
+
+/// What an invariant says after an action, whose problem calls the values before it `Now`.
+fn one_tick_later(v: Var) -> Var {
+    match v {
+        Var::Now(i) => Var::Next(i),
+        Var::Last(i) => Var::Now(i),
+        other => other,
+    }
+}
+
+/// Adds `claim when conditions` to what is known. What it says about an earlier tick
+/// does not help with the next one, and leaving it out is always correct.
 fn assume(a: &Assert, p: &mut Problem) -> Option<()> {
+    let looks_back = |c: &Condition| c.atom.expr.terms.keys().any(|v| matches!(v, Var::Last(_)));
+    if a.when.iter().chain([&a.claim]).any(looks_back) {
+        return Some(());
+    }
     if a.when.is_empty() {
         p.atoms.push(a.claim.atom.clone());
         return Some(());
@@ -376,6 +394,7 @@ fn describe(agent: &Agent, action: Option<&Action>, relevant: &BTreeSet<Var>, mo
                 Some(a) => format!("{} = {}", a.params[i].name, a.params[i].dim.show(*value)),
                 None => continue,
             },
+            Var::Last(_) => continue,
             Var::Drift(i) => {
                 format!("{} drifts by {}", agent.quantities[i].name, agent.quantities[i].dim.show(*value))
             }

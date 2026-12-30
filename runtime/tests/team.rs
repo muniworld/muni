@@ -167,3 +167,22 @@ fn a_broken_assumption_of_one_holds_back_all() {
         }
     }
 }
+
+/// What the chargers drew one tick earlier is known to the team, and checked on every tick.
+#[test]
+fn a_team_looks_back_while_it_runs() {
+    let claim = "left.draw + right.draw - last left.draw - last right.draw <= 4A";
+    let source = GARAGE.replacen("assert left.draw + right.draw <= 24A", &format!("assert left.draw + right.draw <= 24A assert {claim}"), 1);
+    assert!(source.contains(claim));
+    let report = check(&source);
+    assert!(report.is_proved(), "{:?}", report.diagnostics);
+    let mut most: f64 = 0.0;
+    for seed in 0..20 {
+        let records = run(&report, Disturbance::Random, seed, 100, &mut Wild(Rng(seed + 1), vec![]));
+        assert_safe(&records, &source);
+        let sums: Vec<f64> = records.iter().map(|r| r.members["left"].values["draw"] + r.members["right"].values["draw"]).collect();
+        most = sums.windows(2).map(|w| w[1] - w[0]).fold(most, f64::max);
+    }
+    // They do come close to it, so an old value that is too old would be noticed.
+    assert!(most > 2.0 && most <= 4.0 + 1e-6, "{most}");
+}
