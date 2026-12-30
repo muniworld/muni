@@ -6,7 +6,7 @@
 
 use crate::ast;
 use crate::diag::{closest, Diagnostic, Span};
-use crate::linear::{Lin, Var};
+use crate::linear::Var;
 use crate::model::{duplicate, expect_dim, overflow, Action, Agent, Assert, Condition, Cx, Drift, Effect, Fallback, Kind, Limit, Param, Quantity, R};
 use crate::rational::Rat;
 use crate::units::{self, Dim, RATIO};
@@ -69,9 +69,11 @@ impl Team {
             }
             out.name.push_str(&a.name);
             out.params.extend(a.params.iter().cloned());
-            out.requires.extend(a.requires.iter().map(|c| Condition { atom: c.atom.rename(shift), ..c.clone() }));
+            for c in &a.requires {
+                out.requires.push(c.rename(shift)?);
+            }
             for e in &a.effects {
-                let value = e.value.rename(shift);
+                let value = e.value.rename(shift)?;
                 match out.effects.iter_mut().find(|o| o.target == e.target) {
                     // Only sensed quantities are shared, and their effects add up.
                     Some(o) => o.value = o.value.add(&value)?,
@@ -235,19 +237,20 @@ pub(crate) fn resolve(src: &str, t: &ast::Team, agents: &[Agent], consts: &BTree
             Var::Last(i) => Var::Last(member.places[i]),
             other => other,
         };
-        let placed = |c: &Condition| Condition { atom: c.atom.rename(place), ..c.clone() };
-        let all = |cs: &[Condition]| cs.iter().map(placed).collect::<Vec<_>>();
-        joint.start.extend(all(&agent.start));
+        let too_large = || overflow(t.name.span);
+        let placed = |c: &Condition| c.rename(place).ok_or_else(too_large);
+        let all = |cs: &[Condition]| cs.iter().map(placed).collect::<R<Vec<_>>>();
+        joint.start.extend(all(&agent.start)?);
         for a in &agent.asserts {
-            joint.asserts.push(Assert { invariant: own(&a.invariant), claim: placed(&a.claim), when: all(&a.when) });
+            joint.asserts.push(Assert { invariant: own(&a.invariant), claim: placed(&a.claim)?, when: all(&a.when)? });
         }
         for a in &agent.relations {
-            joint.relations.push(Assert { invariant: own(&a.invariant), claim: placed(&a.claim), when: all(&a.when) });
+            joint.relations.push(Assert { invariant: own(&a.invariant), claim: placed(&a.claim)?, when: all(&a.when)? });
         }
         for (q, quantity) in agent.quantities.iter().enumerate() {
             if !links.iter().any(|l| l.ends.contains(&(m, q))) {
                 cx.quantities[member.places[q]].limits =
-                    quantity.limits.iter().map(|l| Limit { drift: l.drift, when: all(&l.when) }).collect();
+                    quantity.limits.iter().map(|l| Ok(Limit { drift: l.drift, when: all(&l.when)? })).collect::<R<_>>()?;
             }
         }
         member.first_action = joint.actions.len();
@@ -255,10 +258,13 @@ pub(crate) fn resolve(src: &str, t: &ast::Team, agents: &[Agent], consts: &BTree
             joint.actions.push(Action {
                 name: own(&a.name),
                 params: a.params.iter().map(|p| Param { name: own(&p.name), ..p.clone() }).collect(),
-                requires: all(&a.requires),
+                requires: all(&a.requires)?,
                 effects: (a.effects.iter())
-                    .map(|e| Effect { target: member.places[e.target], set: e.set, value: rename(&e.value, place) })
-                    .collect(),
+                    .map(|e| {
+                        let value = e.value.rename(place).ok_or_else(too_large)?;
+                        Ok(Effect { target: member.places[e.target], set: e.set, value })
+                    })
+                    .collect::<R<_>>()?,
                 ..a.clone()
             });
         }
@@ -281,8 +287,4 @@ pub(crate) fn resolve(src: &str, t: &ast::Team, agents: &[Agent], consts: &BTree
         return Err(overflow(t.name.span));
     }
     Ok(Team { name: t.name.text.clone(), members, links, asserts, joint })
-}
-
-fn rename(value: &Lin, place: impl Fn(Var) -> Var) -> Lin {
-    value.rename(place)
 }
