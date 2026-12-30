@@ -24,6 +24,7 @@ MODEL = "compiler/src/model.rs"
 KERNEL = "compiler/src/proof/kernel.rs"
 PROOF = "compiler/src/proof/mod.rs"
 TEAM = "compiler/src/proof/team.rs"
+WAVES = "compiler/src/waves.rs"
 RUN = "runtime/src/executor.rs"
 RUN_TEAM = "runtime/src/team.rs"
 
@@ -68,6 +69,17 @@ MISTAKES = [
     ("relation: only some of those who act count in a team", TEAM, "related(&team.joint, mentioned(a));\n    let movers = movers_of(team, agents, &about);", "related(&team.joint, mentioned(a));\n    let movers = movers_of(team, agents, &mentioned(a));"),
     ("relation: the runtime does not check it", RUN, "&& !kept(r, &self.last, &self.values)", "&& false"),
     ("relation: the runtime starts without it", RUN, "agent.relations.iter().find(|r| !kept(r, &values, &values))", "agent.relations.iter().find(|_| false)"),
+    ("size: a cosine is rounded to the easy side", WAVES, "if up { (scaled + 1e-3).ceil() }", "if up { (scaled - 1e-3).floor() }"),
+    ("size: the largest cosine of a range is not looked for", WAVES, "if a.checked_cmp(b)?.is_ge() { a } else { b }", "if a.checked_cmp(b)?.is_ge() { b } else { a }"),
+    ("size: a phase inside of a range does not count", WAVES, "if start.is_zero() || end.checked_cmp(Rat::int(FULL))?.is_ge() {", "if start.is_zero() {"),
+    ("size: waves that pull in any direction are looked at from one side", WAVES, "if turn > 0 && gap.checked_cmp(Rat::int(FULL / 2))?.is_ge() {", "if turn > 0 && gap.checked_cmp(Rat::int(FULL / 4))?.is_ge() {"),
+    ("size: between two directions nothing is lost", MODEL, "limit.scale(waves::least(half)?)?", "limit.scale(waves::least(half.sub(half)?)?)?"),
+    ("size: a phase that is not known does not count", MODEL, "None => Rat::ONE,\n                    Some((lo, hi))", "None => Rat::ZERO,\n                    Some((lo, hi))"),
+    ("size: a strength can be negative", MODEL, "if lowest.0.is_neg() {", "if lowest.0.is_neg() && false {"),
+    ("size: only the beginning of a sector counts", MODEL, "(lo.add(from)?, hi.add(to)?)", "(lo.add(from)?, hi.add(from)?)"),
+    ("size: the last sector is missing", MODEL, "sectors.push((from, if last { hi } else { to }));", "if !last { sectors.push((from, to)); }"),
+    ("size: the range of a phase is only its beginning", MODEL, "Some(Phase { at: at.lin, lo: Rat::ZERO, hi: width })", "Some(Phase { at: at.lin, lo: Rat::ZERO, hi: width.sub(width).unwrap_or(width) })"),
+    ("size: it is not proved for all pieces", PROOF, "self.last.is_some_and(|o| self.done.contains(&o))", "self.last.is_some_and(|o| !self.done.insert(o))"),
     ("fallback: nobody proves that one is always allowed", PROOF, "if line.iter().any(|t| t.requires.is_empty()) {", "if !line.is_empty() {"),
     ("fallback: only the first condition can be false", PROOF, "for c in &turn.requires {", "for c in turn.requires.iter().take(1) {"),
     ("fallback: a reflex that runs together loses its conditions", MODEL, "a.requires.extend(b.requires.iter().cloned());", ""),

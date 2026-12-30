@@ -390,7 +390,8 @@ pub(crate) fn kept(a: &Assert, last: &[Rat], values: &[Rat]) -> bool {
         Var::Next(_) | Var::Param(_) | Var::Drift(_) => Rat::ZERO,
     };
     let holds = |c: &Condition| c.atom.holds(value).unwrap_or(false);
-    holds(&a.claim) || !a.when.iter().all(holds)
+    // Most pieces of a `size` are about another phase, so ask for that first.
+    !a.when.iter().all(holds) || holds(&a.claim)
 }
 
 pub(crate) fn within(v: Rat, (lo, hi): (Rat, Rat)) -> bool {

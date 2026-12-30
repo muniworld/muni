@@ -8,6 +8,7 @@ const ROOM: &str = include_str!("../../examples/room.muni");
 const BATTERY: &str = include_str!("../../examples/battery.muni");
 const HEAT_PUMP: &str = include_str!("../../examples/heat_pump.muni");
 const KETTLE: &str = include_str!("../../examples/kettle.muni");
+const FANS: &str = include_str!("../../examples/fans.muni");
 const COMPANION: &str = include_str!("../../examples/companion.muni");
 const REJECTED: &str = include_str!("../../examples/rejected.muni");
 
@@ -69,7 +70,7 @@ fn rejects(from: &str, to: &str, expected: &str) {
 #[test]
 fn examples_behave_as_documented() {
     assert!(check(BASE).is_proved(), "{}", messages(BASE));
-    for src in [OBSERVER, GRIPPER, COMPANION, ROOM, BATTERY, TANK, CART, HEAT_PUMP, KETTLE] {
+    for src in [OBSERVER, GRIPPER, COMPANION, ROOM, BATTERY, TANK, CART, HEAT_PUMP, KETTLE, FANS] {
         assert!(check(src).is_proved(), "{}", messages(src));
         assert!(check(src).diagnostics.is_empty(), "{}", messages(src));
     }
@@ -650,4 +651,81 @@ fn a_sensor_at_the_end_of_its_range_can_break_a_relation() {
     let further = source.replace("requires a <= 8Nm", "requires a <= 25Nm");
     let text = messages(&further);
     assert!(text.contains("`a - b <= 1Nm` from `relation close` holds after `push`") && text.contains("b becomes 20Nm"), "{text}");
+}
+
+/// Two wires that share a neutral one, with what the two of them have to do with each other.
+fn two_wires(claim: &str) -> String {
+    format!(
+        "part shared(turn: angle = 120deg) {{ invariant from_a_part {{ assert size(a at 0deg + b at turn) <= 32A }} }}
+         agent Wires {{ state: observed.receiving intent: aligned.careful
+           use shared(turn = 90deg)
+           sense phase: angle in 0deg..180deg drift 1deg
+           sense other: angle in 0deg..180deg drift 1deg
+           sense size(self, wire): current in 0A..40A
+           var a: current in 0A..16A = 0A
+           var b: current in 0A..16A = 0A
+           var c: current in -16A..16A = 0A
+           var free: current = 0A
+           reflex off {{ a = 0A b = 0A }}
+           action set(x: current in 0A..16A, y: current in 0A..16A) requires phase >= 120deg {{ a = x b = y }}
+           fallback off
+           perceive all {{ when phase >= 120deg {{ intend set }} }}
+           invariant neutral {{ assert {claim} }}
+         }}"
+    )
+}
+
+#[test]
+fn waves_add_up_by_their_phase() {
+    for good in [
+        // In step they add up exactly, and opposite ones cancel.
+        "size(a at 0deg + b at 0deg) <= 32A",
+        "size(a at 70deg + b at 430deg) <= 32A",
+        "size(a at 0deg + b at 180deg) <= 16.01A",
+        "size(a at 0deg + b at 120deg) <= 16.01A",
+        "size(b at -80deg + a at 40deg) < 16.01A",
+        // The size of (16, 16) at a right angle is 22.63A.
+        "size(a at 0deg + b at 90deg) <= 22.64A",
+        "size(a at 0deg + b at 100deg..140deg) <= 20.6A",
+        // Not knowing the phase costs the most.
+        "size(a at 0deg + b) <= 32A",
+        "size(a + b) <= 32A",
+        "size(2 * a at 0deg + b * 0.5 at 0deg + 1A at 0deg) <= 41A",
+        // The phase is at least 119deg after `set`, because it drifts by 1deg.
+        "size(a at 0deg + b at phase) <= 16.8A",
+        "size(a at phase + b at 0deg) <= 16.8A",
+        "size(a at (phase + 10deg) + b at 10deg) <= 16.8A",
+        "size(a at phase + b at (phase + 120deg)) <= 16.01A",
+        "size(a at 0deg + b at phase) <= 16.8A when phase >= 60deg",
+        "size(a at 0deg + b at (phase + 180deg)) <= 30.6A when phase <= 140deg",
+        // This is a name, as it always was.
+        "size(self, wire) <= 40A when size(self, wire) >= 1A",
+    ] {
+        assert!(check(&two_wires(good)).is_proved(), "{good}: {}", messages(&two_wires(good)));
+    }
+    for (bad, expected) in [
+        ("size(a at 0deg + b at 0deg) <= 31A", "Together that is 10"),
+        ("size(a at 0deg + b at 120deg) <= 15.9A", "of the limit"),
+        ("size(a at 0deg + b at 120deg) <= 16A", "too close to be sure"),
+        ("size(a at 0deg + b at 90deg) <= 22.6A", "of the limit"),
+        ("size(a at 0deg + b at 100deg..140deg) <= 20.5A", "of the limit"),
+        ("size(a at 0deg + b) <= 31A", "of the limit"),
+        ("size(a at 0deg + b at phase) <= 15A", "phase becomes "),
+        // They come into step at the very end of the range, and in the middle of a sector.
+        ("size(a at 0deg + b at (phase + 180deg)) <= 31A when phase >= 179deg", "of the limit"),
+        ("size(a at 0deg + b at (phase + 180deg)) <= 29A when phase <= 140deg", "cannot prove"),
+        ("size(a at 0deg + b at 90deg) >= 0A", "only an upper limit"),
+        ("size(a at 0deg + b at 90deg) + 1A <= 32A", "`size` has to stand alone"),
+        ("a <= 16A when size(a at 0deg + b at 90deg) <= 1A", "`size` has to stand alone"),
+        ("size(a at 0deg + c at 90deg) <= 32A", "cannot be negative"),
+        ("size(a at 0deg + free at 90deg) <= 32A", "needs a range"),
+        ("size(a at 0deg + phase at 90deg) <= 32A", "expected current"),
+        ("size(a at 0deg + b at 90) <= 32A", "expected angle"),
+        ("size(a at 0deg + b at 90deg..80deg) <= 32A", "is empty"),
+        ("size(a at 0deg + b at phase + 1A at other) <= 40A", "change independently"),
+    ] {
+        let text = messages(&two_wires(bad));
+        assert!(text.contains(expected), "{bad}: {text}");
+        assert!(text.matches("cannot prove").count() <= 2, "{bad} says the same too often: {text}");
+    }
 }

@@ -11,9 +11,10 @@ Programs that were accepted before should still be, and do the same.
 - `relation` says how sensed quantities belong together, as in `assume gauge.a - gauge.b <= 1Nm` for two gauges on one arm. The proof can use it, and the runtime reports when it is broken. A relation that an action would make impossible is rejected ([RFC 0013](rfcs/0013-relations-and-interference.md)). `relation` and `assume` are still free as names.
 - A `drift` can depend on the situation, as in `drift up 5degC drift up 1degC when level >= 50cm`.
 - A new example, [a kettle](examples/kettle.muni) with both.
+- `size(left.draw at 0deg + right.draw at 120deg) <= 17A` limits the strength of waves that meet, such as the currents on a shared wire. In step they add up, and opposite ones cancel. The phase can be fixed, known roughly, sensed or unknown ([RFC 0013](rfcs/0013-relations-and-interference.md)). `size` and `at` are still free as names. [Two fans on one bed](examples/fans.muni) use it.
 - The [programs of earlier versions](compatibility/) are part of the tests: they have to be accepted and do the same as with the version that they come from.
 
-Rust: the `drift` of `Kind::Sense` is a `Drift` with an `up` and a `down` instead of a number. `ast::Expr` and `linear::Var` have a new variant `Last`, and `ast::Item` has `Relation`. `ast::Item::Sense` has a list of drifts, `Quantity` has `limits` and `Agent` has `relations`.
+Rust: the `drift` of `Kind::Sense` is a `Drift` with an `up` and a `down` instead of a number. `ast::Expr` and `linear::Var` have a new variant `Last`, and `ast::Item` has `Relation`. `ast::Item::Sense` has a list of drifts, `Quantity` has `limits` and `Agent` has `relations`. `ast::Expr` also has `Size`, `Assert` has a `piece`, and `Diagnostic` has `too_coarse`. Renaming in `Lin` and `Atom` returns an `Option`.
 
 Intent states and the protocols: no changes.
 

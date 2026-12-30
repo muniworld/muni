@@ -12,6 +12,7 @@ const ROOM: &str = include_str!("../../examples/room.muni");
 const BATTERY: &str = include_str!("../../examples/battery.muni");
 const HEAT_PUMP: &str = include_str!("../../examples/heat_pump.muni");
 const KETTLE: &str = include_str!("../../examples/kettle.muni");
+const FANS: &str = include_str!("../../examples/fans.muni");
 const COMPANION: &str = include_str!("../../examples/companion.muni");
 
 /// Answers with whatever is most likely to cause trouble.
@@ -66,7 +67,7 @@ fn assert_safe(records: &[TickRecord], src: &str) {
 
 #[test]
 fn a_hostile_intuition_layer_cannot_break_the_invariants() {
-    for src in [OBSERVER, GRIPPER, COMPANION, ROOM, BATTERY, TANK, CART, HEAT_PUMP, KETTLE] {
+    for src in [OBSERVER, GRIPPER, COMPANION, ROOM, BATTERY, TANK, CART, HEAT_PUMP, KETTLE, FANS] {
         let report = check(src);
         for seed in 0..30 {
             for d in [Disturbance::Random, Disturbance::Worst, Disturbance::None] {
@@ -421,6 +422,103 @@ fn an_agent_does_not_start_with_a_broken_relation() {
     assert!(Executor::start(&report, None, &mut world).is_ok());
     assert!(world.set("a", Rat::ONE) && world.set("b", Rat::ZERO));
     assert_eq!(Executor::start(&report, None, &mut world).err(), Some(StartError::NotReady("a == b".into())));
+}
+
+/// Turns the phase as far as the program allows: always on, always back, toward the
+/// moment in which both waves are in step, or anyhow.
+struct Turning {
+    phase: i64,
+    drift: i64,
+    mode: u64,
+    rng: Hostile,
+}
+
+impl World for Turning {
+    fn sense(&mut self, _: &str) -> Option<Rat> {
+        Some(Rat::int(self.phase))
+    }
+    fn act(&mut self, _: &Command) {
+        self.phase += match self.mode {
+            0 => self.drift,
+            1 => -self.drift,
+            2 => if self.phase > 60 { self.drift } else { -self.drift },
+            _ => self.rng.next() as i64 % (2 * self.drift + 1) - self.drift,
+        };
+        self.phase = self.phase.clamp(0, 120);
+    }
+}
+
+/// Random programs about the size of a sum of waves. The size is worked out here again
+/// from the recorded numbers, with sines and cosines and without any of Muni's code.
+#[test]
+fn sums_of_waves_stay_below_their_limit() {
+    let mut rng = Hostile(17);
+    let (mut accepted, mut rejected, mut closest) = ([0; 4], 0, 0.0f64);
+    for round in 0..1600 {
+        let mut n = |lo: u64, hi: u64| (lo + rng.next() % (hi - lo + 1)) as i64;
+        // A phase that changes takes many more pieces, so there are fewer of those.
+        let kind = [2, 3, 0, 1, 0, 1, 0, 1, 0, 1][(round % 10) as usize];
+        let (c, d, w) = (n(0, 720) - 360, n(0, 360), n(0, 60));
+        // The third wave is always there and never changes.
+        let third = n(0, 4);
+        let waves = [
+            format!("a at {c}deg + b at {d}deg + {third}A at 90deg"),
+            format!("a at {c}deg + b at {d}deg..{}deg + {third}A at 90deg", d + w),
+            format!("a at {c}deg + b at (phase + {d}deg)"),
+            format!("b at (phase + {d}deg) + {third}A + a at phase"),
+        ][kind].clone();
+        let limit = n(8, 24);
+        let (from, to) = (n(0, 70), n(60, 120));
+        let src = format!(
+            "agent R {{
+               state: observed.steady intent: aligned.careful
+               sense phase: angle in 0deg..120deg drift {drift}deg
+               var a: current in 0A..16A = 0A
+               var b: current in 0A..16A = 0A
+               reflex off {{ a = 0A b = 0A }}
+               action set(x: current in 0A..{x}A, y: current in 0A..{y}A) requires phase >= {from}deg and phase <= {to}deg {{ a = x b = y }}
+               action more requires a + b <= {}A and a <= 14A {{ a += {}A }}
+               action keep requires phase >= 60deg {{ }}
+               fallback off
+               perceive all {{ when a <= 0A {{ intend set({x}A, {y}A) }} when phase >= {}deg {{ intend set }} when b >= {}A {{ intend more }} when a >= 0A {{ intend firmly.set intend keep }} }}
+               invariant together {{ assert size({waves}) <= {limit}A }}
+             }}",
+            n(0, 16), n(0, 2), n(0, 100), n(0, 12), drift = n(1, 9), x = n(1, 16), y = n(1, 16),
+        ).replace("action keep requires phase >= 60deg { }", ["", "action keep requires phase >= 60deg { }"][usize::from(kind < 2)])
+         .replace("intend keep }", ["}", "intend keep }"][usize::from(kind < 2)]);
+        let drift: i64 = src.split("drift ").nth(1).unwrap().split("deg").next().unwrap().parse().unwrap();
+        let report = check(&src);
+        assert!(report.program.is_some(), "the template is broken: {:?}\n{src}", report.diagnostics);
+        if !report.is_proved() {
+            rejected += 1;
+            continue;
+        }
+        accepted[kind] += 1;
+        for mode in 0..5 {
+            let mut world = Turning { phase: 60, drift, mode, rng: Hostile(mode + 3) };
+            let mut ex = Executor::start(&report, None, &mut world).unwrap();
+            let records: Vec<_> = (0..80).map(|_| ex.step(&mut world, &mut Hostile(mode + 5)).unwrap()).collect();
+            assert_safe(&records, &src);
+            for r in &records {
+                let (a, b, phase) = (r.values["a"], r.values["b"], r.values["phase"]);
+                let (c, d, w, t) = (c as f64, d as f64, w as f64, third as f64);
+                let size = |arrows: &[(f64, f64)]| {
+                    let sum = |f: fn(f64) -> f64| arrows.iter().map(|(s, p)| s * f(p.to_radians())).sum::<f64>();
+                    sum(f64::cos).hypot(sum(f64::sin))
+                };
+                let largest = match kind {
+                    0 => size(&[(a, c), (b, d), (t, 90.0)]),
+                    1 => (0..=60).map(|i| size(&[(a, c), (b, d + w * i as f64 / 60.0), (t, 90.0)])).fold(0.0, f64::max),
+                    2 => size(&[(a, c), (b, phase + d)]),
+                    _ => size(&[(b, d), (a, 0.0)]) + t,
+                };
+                assert!(largest <= limit as f64 + 1e-6, "{largest} > {limit}: {r:?}\n{src}");
+                closest = closest.max(largest / limit as f64);
+            }
+        }
+    }
+    println!("{accepted:?} accepted, {rejected} rejected, at most {closest:.4} of the limit");
+    assert!(accepted.iter().all(|a| *a > 30) && rejected > 400 && closest > 0.98, "unbalanced: {accepted:?} {rejected} {closest}");
 }
 
 /// Who leaves is no reason for an alarm, and who jumps closer is.

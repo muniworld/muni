@@ -19,9 +19,9 @@ The runtime compares every reading with what the assumptions allow. If a reading
 
 ## What you have to trust
 
-- **Your declarations.** A `drift` that is too small, a `relation` that is not true, or an effect that the robot does not have, makes the proof meaningless. Invariants say only what you wrote. Parts of the standard library declare things too, such as how fast someone can come closer, and you choose those numbers.
+- **Your declarations.** A `drift` that is too small, a `relation` that is not true, a phase that is not the real one, or an effect that the robot does not have, makes the proof meaningless. Invariants say only what you wrote. Parts of the standard library declare things too, such as how fast someone can come closer, and you choose those numbers.
 - **The kernel** (`compiler/src/proof/kernel.rs`) and the exact arithmetic below it. The prover is not trusted, since the kernel checks its output.
-- **The step from program to proof** (`compiler/src/proof/mod.rs`), the parser, the copying of parts (`compiler/src/parts.rs`) and the type checker. If these misread a program, the wrong statement is proved. Tests compare them with simulated runs of random programs in a worst-case world, which is evidence and not a proof. To see whether the tests would notice, [`planted/`](../planted/planted.py) puts known mistakes into this code, one at a time, and every one of them has to make a test fail.
+- **The step from program to proof** (`compiler/src/proof/mod.rs`), the parser, the copying of parts (`compiler/src/parts.rs`), the straight lines for `size` (`compiler/src/waves.rs`) and the type checker. If these misread a program, the wrong statement is proved. Tests compare them with simulated runs of random programs in a worst-case world, which is evidence and not a proof. To see whether the tests would notice, [`planted/`](../planted/planted.py) puts known mistakes into this code, one at a time, and every one of them has to make a test fail.
 - **The runtime** that picks and carries out actions, and the Rust compiler that builds all of this.
 
 The intuition layer is not trusted. It can return nonsense, crash or hang. An engine in a separate process that takes too long is stopped.
@@ -51,7 +51,8 @@ No warning does not mean that a program is useful. These are the cases that can 
 - **Liveness.** A program that always falls back is safe and useless. The compiler finds one simple way to get there and warns. `goal` measures progress but proves nothing.
 - **Agents outside a team.** A [team](language.md#teams) is proved together. Any other agent is part of the environment, and must be covered by `drift`.
 - **Members of a team that do not keep time together.** The proof assumes that they sense the same moment and act in the same tick. If they run on different machines, something has to make sure of that.
-- **Nonlinear facts.** Products of two changing values are rejected.
+- **Nonlinear facts.** Products of two changing values are rejected. The one exception is the `size` of waves, which is proved with straight lines that are a little too careful.
+- **Waves of different frequencies.** `size` is about waves that share one frequency. If they do not, their phase keeps changing, and it has to be sensed or left out.
 - **Very large proofs.** The prover gives up at a limit and reports the claim as not proved. It never guesses.
 
 A `var` that needs more and more digits, as in `x = x * 0.9`, is moved to a neighbour with nine decimals, but only if every range and invariant stays true ([RFC 0008](../rfcs/0008-short-numbers.md)). If a number still becomes too long or too large to represent, the agent stops with an error. A robot needs its own safe behavior for when its controller stops.
