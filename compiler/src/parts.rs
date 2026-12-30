@@ -214,7 +214,9 @@ impl Values {
                 name: self.quantity(name),
                 ty: self.plain(ty),
                 range: self.range(range),
-                drift: drift.as_ref().map(|d| Drift { up: self.exprs(&d.up), down: self.exprs(&d.down), span: d.span }),
+                drift: (drift.iter())
+                    .map(|d| Drift { up: self.exprs(&d.up), down: self.exprs(&d.down), when: self.compares(&d.when), span: d.span })
+                    .collect(),
             },
             Item::Var { name, ty, range, init } => Item::Var {
                 name: self.quantity(name),
@@ -243,6 +245,12 @@ impl Values {
             Item::Invariant { name, asserts } => Item::Invariant {
                 name: self.plain(name),
                 asserts: (asserts.iter())
+                    .map(|a| Assert { claim: self.compare(&a.claim), when: self.compares(&a.when) })
+                    .collect(),
+            },
+            Item::Relation { name, assumes } => Item::Relation {
+                name: self.plain(name),
+                assumes: (assumes.iter())
                     .map(|a| Assert { claim: self.compare(&a.claim), when: self.compares(&a.when) })
                     .collect(),
             },

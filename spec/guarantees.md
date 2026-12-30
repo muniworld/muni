@@ -5,20 +5,21 @@
 Suppose `muni check` accepts a program, and suppose that while it runs:
 
 - each `sense` reading is within its declared range,
-- between ticks each reading changes by the action's stated effect plus at most its `drift`, in the directions that it limits, and a sensor at the end of its range stays there,
+- between ticks each reading changes by the action's stated effect plus at most its `drift`, in the directions and situations that it limits, and a sensor at the end of its range stays there,
+- every `relation` is true at every tick,
 - exactly one action or reflex runs per tick.
 
 Then every `invariant` and every range of a `var` is true at every tick, for every possible behavior of the intuition layer. Where an invariant says `last`, it means the values on which the action one tick earlier was decided, and at the start those of the start.
 
-The proof is by induction. The invariants hold at the start. Each action keeps them whenever its `requires` is true, for every value of its parameters, and in every situation there is a fallback whose `requires` is true. An invariant with `last` is proved after every action like the others, but no other proof relies on it. The runtime only runs an action when its `requires` is true. For a team, the step is one action of every member, in every combination.
+The proof is by induction. The invariants hold at the start. Each action keeps them whenever its `requires` is true, for every value of its parameters, and in every situation there is a fallback whose `requires` is true. An invariant with `last` is proved after every action like the others, but no other proof relies on it. Assumptions that contradict each other would prove anything. So it is also proved that every action, and every combination of actions in a team, leaves at least one next moment in which all relations are true. The runtime only runs an action when its `requires` is true. For a team, the step is one action of every member, in every combination.
 
 ## What happens when an assumption is broken
 
-The runtime compares every reading with what the assumptions allow. If a reading is missing or outside, the tick is marked with the reason, every suggestion is held back, and the fallback runs. The same happens while an invariant is false. In a team this holds back every member, because they are proved together. If the fallback has an order, the last reflex runs when no other one is allowed, so put there what is best when nothing is known. All of this is a best effort: outside its assumptions the proof says nothing.
+The runtime compares every reading with what the assumptions allow. If a reading is missing or outside, or if a `relation` is not true, the tick is marked with the reason, every suggestion is held back, and the fallback runs. The same happens while an invariant is false. In a team this holds back every member, because they are proved together. If the fallback has an order, the last reflex runs when no other one is allowed, so put there what is best when nothing is known. All of this is a best effort: outside its assumptions the proof says nothing.
 
 ## What you have to trust
 
-- **Your declarations.** A `drift` that is too small, or an effect that the robot does not have, makes the proof meaningless. Invariants say only what you wrote. Parts of the standard library declare things too, such as how fast someone can come closer, and you choose those numbers.
+- **Your declarations.** A `drift` that is too small, a `relation` that is not true, or an effect that the robot does not have, makes the proof meaningless. Invariants say only what you wrote. Parts of the standard library declare things too, such as how fast someone can come closer, and you choose those numbers.
 - **The kernel** (`compiler/src/proof/kernel.rs`) and the exact arithmetic below it. The prover is not trusted, since the kernel checks its output.
 - **The step from program to proof** (`compiler/src/proof/mod.rs`), the parser, the copying of parts (`compiler/src/parts.rs`) and the type checker. If these misread a program, the wrong statement is proved. Tests compare them with simulated runs of random programs in a worst-case world, which is evidence and not a proof. To see whether the tests would notice, [`planted/`](../planted/planted.py) puts known mistakes into this code, one at a time, and every one of them has to make a test fail.
 - **The runtime** that picks and carries out actions, and the Rust compiler that builds all of this.
@@ -32,6 +33,7 @@ A program can be proved and still not mean what you think. The compiler warns wh
 | Warning | Why it matters |
 | :--- | :--- |
 | `x >= 1m` is assumed here and not proved | The range of a sensor is an assumption. If the range starts at `1m`, the invariant holds no action back. Make the range as wide as what could really happen |
+| the relations already say an invariant | A relation is assumed, so nothing about this invariant was proved |
 | an invariant never has to hold | Its `when` contradicts the declared ranges |
 | an action or a rule can never run | Its conditions contradict each other, an invariant or a range |
 | a reflex can never have its turn | In its `fallback` line, one that is always allowed comes before it |
@@ -43,6 +45,7 @@ No warning does not mean that a program is useful. These are the cases that can 
 ## What is not covered
 
 - **Time.** Muni does not prove that a tick finishes in time.
+- **What no sensor shows.** An invariant is about readings. If all sensors that a `relation` connects are wrong by the same amount, the runtime cannot notice.
 - **Between ticks.** Invariants are about the moments when the agent reads its sensors.
 - **Longer stretches of time.** With `last` an invariant can compare two ticks that follow each other. A promise about three or more needs a `var` that the actions keep up to date, and the proof does not know what that `var` is meant to stand for.
 - **Liveness.** A program that always falls back is safe and useless. The compiler finds one simple way to get there and warns. `goal` measures progress but proves nothing.

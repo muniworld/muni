@@ -89,6 +89,7 @@ Muni is not only for robots. Each of these is a complete program that you can ru
 | [A gripper](examples/gripper.muni) | It holds fragile things with at most 5 N |
 | [A shared room](examples/room.muni) | It stays between 18 and 25 °C, while people's comfort decides the rest |
 | [A heat pump](examples/heat_pump.muni) | The room stays between 18 and 26 °C, although the compressor always gets its rest |
+| [A kettle](examples/kettle.muni) | It never boils over, by either of two thermometers that disagree a little |
 | [A home battery](examples/battery.muni) | The reserve for a power cut is never sold |
 | [Two car chargers on one fuse](examples/garage.muni) | Together they never draw more than 24 A |
 | [A rainwater tank](examples/tank.muni) | It never overflows, and the pump never runs dry |

@@ -81,6 +81,7 @@ Muni는 로봇만을 위한 언어가 아닙니다. 아래는 모두 바로 실�
 | [그리퍼](examples/gripper.muni) | 약한 물건은 5N 이하로 잡습니다 |
 | [함께 쓰는 방](examples/room.muni) | 18~25°C를 지키고, 그 안에서는 사람들의 느낌을 따릅니다 |
 | [히트펌프](examples/heat_pump.muni) | 압축기를 꼭 쉬게 하면서도 방은 18~26°C를 지킵니다 |
+| [주전자](examples/kettle.muni) | 조금씩 다르게 읽는 두 온도계 중 어느 쪽으로 재도 끓어 넘치지 않습니다 |
 | [가정용 배터리](examples/battery.muni) | 정전에 대비한 몫은 팔지 않습니다 |
 | [퓨즈 하나를 나눠 쓰는 충전기 두 대](examples/garage.muni) | 둘이 합쳐 24A를 넘지 않습니다 |
 | [빗물 탱크](examples/tank.muni) | 넘치지 않고, 펌프가 헛돌지 않습니다 |

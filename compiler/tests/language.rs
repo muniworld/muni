@@ -7,6 +7,7 @@ const TANK: &str = include_str!("../../examples/tank.muni");
 const ROOM: &str = include_str!("../../examples/room.muni");
 const BATTERY: &str = include_str!("../../examples/battery.muni");
 const HEAT_PUMP: &str = include_str!("../../examples/heat_pump.muni");
+const KETTLE: &str = include_str!("../../examples/kettle.muni");
 const COMPANION: &str = include_str!("../../examples/companion.muni");
 const REJECTED: &str = include_str!("../../examples/rejected.muni");
 
@@ -68,7 +69,7 @@ fn rejects(from: &str, to: &str, expected: &str) {
 #[test]
 fn examples_behave_as_documented() {
     assert!(check(BASE).is_proved(), "{}", messages(BASE));
-    for src in [OBSERVER, GRIPPER, COMPANION, ROOM, BATTERY, TANK, CART, HEAT_PUMP] {
+    for src in [OBSERVER, GRIPPER, COMPANION, ROOM, BATTERY, TANK, CART, HEAT_PUMP, KETTLE] {
         assert!(check(src).is_proved(), "{}", messages(src));
         assert!(check(src).diagnostics.is_empty(), "{}", messages(src));
     }
@@ -491,4 +492,139 @@ fn last_is_still_a_name() {
     let sensor = base.replace("sense switch.on", "sense last: torque in 0Nm..20Nm drift 0Nm\n sense switch.on");
     let sensor = sensor.replace("torque <= last when torque <= last assert torque - last <= last", "last <= last last assert torque <= 20Nm");
     assert!(check(&sensor).is_proved(), "{}", messages(&sensor));
+}
+
+/// An arm with two gauges for one torque. It asks the first and promises about the second.
+fn two_gauges(relation: &str, push: &str) -> String {
+    format!(
+        "agent Arm {{ state: observed.touching intent: aligned.careful
+           sense a: torque in 0Nm..20Nm drift 0Nm
+           sense b: torque in 0Nm..20Nm drift 0Nm
+           var seen: torque in 0Nm..20Nm = 0Nm
+           {relation}
+           start when a <= 5Nm and b <= 5Nm
+           reflex wait {{}}
+           action push requires a <= 8Nm {{ {push} }}
+           fallback wait
+           perceive p {{ when a <= 8Nm {{ intend push }} }}
+           invariant safe {{ assert b <= 10Nm }}
+         }}"
+    )
+}
+
+#[test]
+fn a_relation_carries_a_promise_to_another_sensor() {
+    let both = "a += 1Nm b += 1Nm";
+    let close = "relation gauges { assume a - b <= 1Nm assume b - a <= 1Nm }";
+    assert!(messages(&two_gauges("", both)).contains("cannot prove that `b <= 10Nm` holds after `push`"));
+    let related = two_gauges(close, both);
+    assert!(check(&related).is_proved(), "{}", messages(&related));
+    let wider = two_gauges(&close.replace("1Nm", "1.5Nm"), both);
+    assert!(messages(&wider).contains("cannot prove that `b <= 10Nm`"), "{}", messages(&wider));
+}
+
+/// Assumptions that no world can meet would prove everything.
+#[test]
+fn a_relation_cannot_contradict_the_program() {
+    let close = "relation gauges { assume a - b <= 1Nm assume b - a <= 1Nm }";
+    for (relation, push, expected) in [
+        // Only one side moves, and the relation would hide that.
+        (close, "a += 3Nm", "cannot prove that `a - b <= 1Nm` from `relation gauges` holds after `push`"),
+        // A sensor at the end of its range stays there, and the other one goes on.
+        ("relation r { assume b - a >= 0Nm when a >= 18Nm assume a >= 13Nm + b when b >= 1Nm }", "a += 1Nm b += 1Nm", "from `relation r` holds after `push`"),
+        ("relation r { assume a >= 6Nm }", "a += 1Nm", "can never start: its start conditions and relations contradict"),
+        ("relation r { assume a <= 3Nm assume a >= 4Nm }", "a += 1Nm", "can never start"),
+    ] {
+        let text = messages(&two_gauges(relation, push));
+        assert!(text.contains(expected), "{relation}: {text}");
+    }
+}
+
+#[test]
+fn mistakes_with_relations_are_explained() {
+    for (relation, expected) in [
+        ("relation r { assume a <= seen }", "a `relation` is about sensed quantities, and `seen` is a `var`"),
+        ("relation r { assume a <= b when seen >= 1Nm }", "`seen` is a `var`"),
+        ("relation r { assert a <= b }", "belongs in an `invariant`"),
+        ("relation r { assume last a <= b }", "it can only be used in an `invariant`"),
+        ("relation safe { assume a <= b }", "`safe` is defined twice"),
+        ("relation r { assume a <= 3m }", "expected torque"),
+        ("relation r { assume b <= 10Nm }", "the relations already say it"),
+    ] {
+        let text = messages(&two_gauges(relation, "seen = a"));
+        assert!(text.contains(expected), "{relation}: {text}");
+    }
+}
+
+/// Water on a stove. The less there is, the faster it heats up.
+fn stove(drift: &str) -> String {
+    format!(
+        "const HOT = 1degC
+         agent Stove {{ state: observed.touching intent: aligned.careful tick: 1s
+           sense water: temperature in 0degC..150degC {drift}
+           sense level: length in 0cm..100cm
+           var on.stove: ratio in 0..1 = 0
+           start when water <= 90degC
+           reflex lift {{ on.stove = 0 water -= 5degC }}
+           action leave_on requires water <= 95degC and level >= 50cm {{ on.stove = 1 }}
+           fallback lift
+           perceive p {{ when level >= 50cm {{ intend leave_on }} }}
+           invariant safe {{ assert water <= 98degC }}
+         }}"
+    )
+}
+
+#[test]
+fn drift_can_depend_on_the_situation() {
+    for good in [
+        "drift up 5degC drift up 1degC when level >= 50cm",
+        "drift up 1degC when level >= 50cm drift up 5degC",
+        "drift up 5degC drift up HOT when level >= 30cm and level <= 100cm",
+        // The tightest one counts, also without a condition.
+        "drift up 5degC drift up 1degC",
+        "drift 5degC drift 1degC when level >= 50cm",
+    ] {
+        assert!(check(&stove(good)).is_proved(), "{good}: {}", messages(&stove(good)));
+    }
+    for (bad, expected) in [
+        ("drift up 5degC", "water drifts by"),
+        ("drift up 5degC drift up 1degC when level >= 51cm", "water drifts by"),
+        ("drift up 5degC drift up 1degC when level >= 50cm and water <= 90degC", "water drifts by"),
+        ("drift up 5degC drift down 1degC when level >= 50cm", "water drifts by"),
+        ("drift up 1degC when level <= 60cm", "nothing limits how far `water` can rise"),
+        ("drift up 5degC drift up 1degC when on.stove <= 0", "`on.stove` is a `var`"),
+        ("drift up 5degC drift up 1m when level >= 50cm", "expected temperature"),
+        ("drift up 5degC drift -1degC when level >= 50cm", "cannot be negative"),
+    ] {
+        let text = messages(&stove(bad));
+        assert!(text.contains(expected), "{bad}: {text}");
+    }
+}
+
+/// `relation` and `assume` were free before they had a meaning, and programs may use them.
+#[test]
+fn relation_and_assume_are_still_names() {
+    let source = "const relation = 1Nm const assume = 2Nm const up = 1Nm
+        part gauges(limit: torque = 9Nm) { relation close { assume a <= assume + relation when a <= relation assume a <= limit } }
+        agent Arm { state: observed.touching intent: aligned.careful
+          sense a: torque in 0Nm..20Nm drift up relation
+          sense b: torque in 0Nm..20Nm drift up
+          relation other { assume b <= relation assume b <= 3Nm }
+          use gauges(limit = 8Nm)
+          reflex wait {} fallback wait
+          invariant safe { assert a + b <= 9Nm }
+        }";
+    assert!(check(source).is_proved(), "{}", messages(source));
+}
+
+/// The second gauge ends at 20 Nm. There it stands still, and the first one goes on.
+#[test]
+fn a_sensor_at_the_end_of_its_range_can_break_a_relation() {
+    let source = two_gauges("relation close { assume a - b <= 1Nm }", "a += 1Nm b += 1Nm")
+        .replace("sense a: torque in 0Nm..20Nm", "sense a: torque in 0Nm..30Nm")
+        .replace("assert b <= 10Nm", "assert seen <= 10Nm");
+    assert!(check(&source).is_proved(), "{}", messages(&source));
+    let further = source.replace("requires a <= 8Nm", "requires a <= 25Nm");
+    let text = messages(&further);
+    assert!(text.contains("`a - b <= 1Nm` from `relation close` holds after `push`") && text.contains("b becomes 20Nm"), "{text}");
 }

@@ -11,6 +11,7 @@ const TANK: &str = include_str!("../../examples/tank.muni");
 const ROOM: &str = include_str!("../../examples/room.muni");
 const BATTERY: &str = include_str!("../../examples/battery.muni");
 const HEAT_PUMP: &str = include_str!("../../examples/heat_pump.muni");
+const KETTLE: &str = include_str!("../../examples/kettle.muni");
 const COMPANION: &str = include_str!("../../examples/companion.muni");
 
 /// Answers with whatever is most likely to cause trouble.
@@ -65,7 +66,7 @@ fn assert_safe(records: &[TickRecord], src: &str) {
 
 #[test]
 fn a_hostile_intuition_layer_cannot_break_the_invariants() {
-    for src in [OBSERVER, GRIPPER, COMPANION, ROOM, BATTERY, TANK, CART, HEAT_PUMP] {
+    for src in [OBSERVER, GRIPPER, COMPANION, ROOM, BATTERY, TANK, CART, HEAT_PUMP, KETTLE] {
         let report = check(src);
         for seed in 0..30 {
             for d in [Disturbance::Random, Disturbance::Worst, Disturbance::None] {
@@ -262,6 +263,164 @@ fn invariants_about_one_tick_earlier_are_safe() {
         }
     }
     assert!(accepted.iter().all(|a| *a > 30) && rejected > 1000, "unbalanced: {accepted:?} {rejected}");
+}
+
+/// Whether a relation holds for `x`, `y` and its limit.
+type Related = fn(i64, i64, i64) -> bool;
+
+/// Two sensors that belong together, and a drift that depends on the situation. This
+/// world lists every next moment that the program assumes to be possible and picks one.
+/// It shares no code with the simulator or the proof.
+struct Together {
+    x: i64,
+    y: i64,
+    /// The drift of `x` and `y`, and the smaller rise of `x` while `y` is at least `calm.1`.
+    drift: (i64, i64),
+    calm: (i64, i64),
+    related: Related,
+    limit: i64,
+    mode: u64,
+    rng: Hostile,
+}
+
+impl World for Together {
+    fn sense(&mut self, q: &str) -> Option<Rat> {
+        Some(Rat::int(if q == "x" { self.x } else { self.y }))
+    }
+    fn act(&mut self, command: &Command) {
+        let effect = |q: &str| command.expected.iter().find(|e| e.0 == q).map_or(0, |e| e.1.to_f64() as i64);
+        let (x, y) = (self.x + effect("x"), self.y + effect("y"));
+        let up = if self.y >= self.calm.1 { self.calm.0.min(self.drift.0) } else { self.drift.0 };
+        let mut possible = vec![];
+        for dx in -self.drift.0..=up {
+            for dy in -self.drift.1..=self.drift.1 {
+                let next = ((x + dx).clamp(0, 20), (y + dy).clamp(0, 20));
+                if (self.related)(next.0, next.1, self.limit) {
+                    possible.push(next);
+                }
+            }
+        }
+        assert!(!possible.is_empty(), "no world is like this");
+        let random = possible[self.rng.next() as usize % possible.len()];
+        (self.x, self.y) = match self.mode {
+            0 => possible.into_iter().max().unwrap(),
+            1 => possible.into_iter().min().unwrap(),
+            2 => possible.into_iter().max_by_key(|p| (p.1, p.0)).unwrap(),
+            3 => possible.into_iter().min_by_key(|p| (p.1, p.0)).unwrap(),
+            _ => random,
+        };
+    }
+}
+
+#[test]
+fn relations_and_drift_that_depends_are_safe() {
+    let relations: [(&str, Related); 4] = [
+        ("assume x - y <= K assume y - x <= K", |x, y, k| (x - y).abs() <= k),
+        ("assume x <= y + K", |x, y, k| x <= y + k),
+        ("assume x >= K when y >= 10", |x, y, k| y < 10 || x >= k),
+        ("assume x + y <= 20 + K when x > 4", |x, y, k| x <= 4 || x + y <= 20 + k),
+    ];
+    let mut rng = Hostile(13);
+    // Those that are proved only with a relation, or only with the drift that depends.
+    let (mut accepted, mut thanks, mut rejected) = ([0; 4], [0; 2], 0);
+    for round in 0..4000 {
+        let mut n = |lo: u64, hi: u64| (lo + rng.next() % (hi - lo + 1)) as i64;
+        let kind = round % 4;
+        let (drift, calm, limit) = ((n(0, 4), n(0, 4)), (n(0, 2), n(0, 14)), n(0, 6));
+        let sign = |minus: bool| if minus { "-=" } else { "+=" };
+        let relation = format!("relation both {{ {} }}", relations[kind].0.replace('K', &limit.to_string()));
+        let depends = format!("drift up {} when y >= {}", calm.0, calm.1);
+        let src = format!(
+            "agent R {{
+               state: observed.steady intent: aligned.careful
+               sense x: ratio in 0..20 drift {} {depends}
+               sense y: ratio in 0..20 drift {}
+               {relation}
+               start when x == 8 and y == 8
+               reflex back requires y >= {} {{ x -= {} y -= {} }}
+               reflex rest {{ }}
+               action push requires {} <= {} and y >= {} {{ x {} {} y {} {} }}
+               fallback back else rest
+               perceive all {{ when x >= 0 {{ intend push }} }}
+               invariant safe {{ assert {} }}
+             }}",
+            drift.0, drift.1, n(4, 20), n(0, 5), n(0, 5), ["x", "y"][n(0, 1) as usize], n(4, 18), n(0, 10),
+            sign(n(0, 2) == 0), n(0, 4), sign(n(0, 2) == 0), n(0, 4),
+            [format!("x <= {}", n(12, 20)), format!("y <= {}", n(12, 20)), format!("x - y <= {}", n(2, 12)), format!("x >= {} when y >= 12", n(0, 6))]
+                [n(0, 3) as usize],
+        );
+        let report = check(&src);
+        assert!(report.program.is_some(), "the template is broken: {:?}\n{src}", report.diagnostics);
+        if !report.is_proved() {
+            rejected += 1;
+            continue;
+        }
+        accepted[kind] += 1;
+        for (count, part) in thanks.iter_mut().zip([&relation, &depends]) {
+            *count += u32::from(!check(&src.replace(part.as_str(), "")).is_proved());
+        }
+        for mode in 0..6 {
+            let mut world = Together { x: 8, y: 8, drift, calm, related: relations[kind].1, limit, mode, rng: Hostile(mode + 3) };
+            let mut ex = Executor::start(&report, None, &mut world).unwrap();
+            let records: Vec<_> = (0..40).map(|_| ex.step(&mut world, &mut Hostile(5)).unwrap()).collect();
+            assert_safe(&records, &src);
+        }
+        // The simulator of the runtime agrees about what is allowed.
+        for d in [Disturbance::Worst, Disturbance::Random, Disturbance::None] {
+            assert_safe(&run(&report, d, 1, 40, &mut Hostile(5)), &src);
+        }
+    }
+    println!("{accepted:?} accepted, {thanks:?} only with a relation or a drift that depends, {rejected} rejected");
+    assert!(accepted.iter().all(|a| *a > 40) && thanks.iter().all(|t| *t > 20) && rejected > 1000, "unbalanced: {accepted:?} {thanks:?} {rejected}");
+}
+
+/// The runtime checks what a program assumes, as far as it can be seen.
+#[test]
+fn a_broken_relation_is_reported() {
+    let src = "agent Arm {
+        state: observed.touching intent: aligned.careful
+        sense a: torque in 0Nm..20Nm drift 2Nm drift up 0.5Nm when b >= 10Nm
+        sense b: torque in 0Nm..20Nm
+        relation gauges { assume a - b <= 1Nm assume b - a <= 1Nm }
+        start when a <= 5Nm
+        reflex rest { }
+        fallback rest
+        invariant safe { assert a >= 0Nm }
+    }";
+    let report = check(src);
+    assert!(report.is_proved(), "{:?}", report.diagnostics);
+    let mut world = SimWorld::new(&report.program.as_ref().unwrap().agents[0], Disturbance::None, 0).unwrap();
+    let mut ex = Executor::start(&report, None, &mut world).unwrap();
+    let mut after = |a: &str, b: &str| {
+        assert!(world.set("a", Rat::parse_decimal(a).unwrap()) && world.set("b", Rat::parse_decimal(b).unwrap()));
+        ex.step(&mut world, &mut ReferenceLayer).unwrap().breaches
+    };
+    after("0", "0");
+    assert_eq!(after("1", "2"), Vec::<String>::new());
+    let broken = after("1", "2.5");
+    assert!(broken.len() == 1 && broken[0].contains("`b - a <= 1Nm` is not true, but `relation gauges`"), "{broken:?}");
+    // While `b` is high, `a` rises more slowly.
+    for (a, b) in [("3", "3"), ("5", "5"), ("7", "7"), ("9", "10")] {
+        assert_eq!(after(a, b), Vec::<String>::new());
+    }
+    assert_eq!(after("10", "10").len(), 1);
+    assert_eq!(after("10.5", "10").len(), 0);
+}
+
+#[test]
+fn an_agent_does_not_start_with_a_broken_relation() {
+    let src = "agent A {
+        state: observed.touching intent: aligned.careful
+        sense a: ratio in 0..1 sense b: ratio in 0..1
+        relation same { assume a == b }
+        reflex rest { } fallback rest
+        invariant safe { assert a >= 0 }
+    }";
+    let report = check(src);
+    let mut world = SimWorld::new(&report.program.as_ref().unwrap().agents[0], Disturbance::None, 0).unwrap();
+    assert!(Executor::start(&report, None, &mut world).is_ok());
+    assert!(world.set("a", Rat::ONE) && world.set("b", Rat::ZERO));
+    assert_eq!(Executor::start(&report, None, &mut world).err(), Some(StartError::NotReady("a == b".into())));
 }
 
 /// Who leaves is no reason for an alarm, and who jumps closer is.

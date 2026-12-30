@@ -16,7 +16,7 @@ An RFC records a decision about Muni and the reasons for it. The [`spec/`](../sp
 | [0010](0010-drift-in-one-direction.md) | Drift in one direction | accepted |
 | [0011](0011-the-value-before.md) | What a decision was based on | accepted |
 | [0012](0012-or.md) | `or` after `when` | proposed |
-| [0013](0013-relations-and-interference.md) | Relations and interference | proposed |
+| [0013](0013-relations-and-interference.md) | Relations and interference | accepted, interference proposed |
 
 ## When to write one
 

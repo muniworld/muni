@@ -14,7 +14,7 @@ pub use team::prove_team;
 
 use crate::diag::{Diagnostic, Severity, Span};
 use crate::linear::{Atom, Lin, Var};
-use crate::model::{Action, Agent, Assert, Condition, Drift, Kind, Turn};
+use crate::model::{Action, Agent, Assert, Condition, Drift, Kind, Limit, Turn};
 use crate::rational::Rat;
 use kernel::{Certificate, Problem, Split};
 use prover::Outcome;
@@ -61,7 +61,10 @@ fn prove_all(agent: &Agent, diags: &mut Vec<Diagnostic>, proofs: &mut Vec<Proof>
     let start = start_problem(agent)?;
     if matches!(prover::solve(&start), Outcome::Refuted(_)) {
         let span = agent.start.first().map_or(agent.span, |c| c.span);
-        diags.push(Diagnostic::error(span, "this agent can never start: its start conditions contradict each other"));
+        diags.push(Diagnostic::error(span, match agent.relations.is_empty() {
+            true => "this agent can never start: its start conditions contradict each other",
+            false => "this agent can never start: its start conditions and relations contradict each other",
+        }));
         return Some(());
     }
     for a in &agent.asserts {
@@ -78,11 +81,7 @@ fn prove_all(agent: &Agent, diags: &mut Vec<Diagnostic>, proofs: &mut Vec<Proof>
 
     // Each action: the invariants hold before it, and must hold after it.
     for (index, action) in agent.actions.iter().enumerate() {
-        let mut step = Problem::default();
-        step.atoms.extend(ranges(agent, Var::Now, false)?);
-        for a in &agent.asserts {
-            assume(a, &mut step)?;
-        }
+        let mut step = always(agent)?;
         step.atoms.extend(action.requires.iter().map(|c| c.atom.clone()));
         step.atoms.extend(atoms_of_params(action)?);
         // One of several fallbacks can be meant for broken assumptions only.
@@ -95,16 +94,16 @@ fn prove_all(agent: &Agent, diags: &mut Vec<Diagnostic>, proofs: &mut Vec<Proof>
                     .help("its `requires` contradicts the invariants or the declared ranges"),
             );
         }
+        relations_stay_possible(agent, action, &step, &agent.relations, diags, proofs)?;
         for a in &agent.asserts {
-            let about = mentioned(a);
             let mut after = step.clone();
-            transition(agent, action, &mut after, |q| about.contains(&q))?;
+            next_moment(agent, action, &mut after, &related(agent, mentioned(a)))?;
             let claim = Claim { text: &a.claim.text, span: a.claim.span, action: Some(action), help: None };
             goal(agent, &after, &a.claim.atom, &a.when, one_tick_later, claim, diags, proofs)?;
         }
         for (i, text, span, atom) in var_ranges(agent, Var::Next)? {
             let mut after = step.clone();
-            transition(agent, action, &mut after, |q| q == i)?;
+            transition(agent, action, &mut after, |q| q == i, true)?;
             let claim = Claim { text: &text, span, action: Some(action), help: None };
             goal(agent, &after, &atom, &[], |v| v, claim, diags, proofs)?;
         }
@@ -118,10 +117,7 @@ fn fallback_fits(agent: &Agent, line: &[Turn], diags: &mut Vec<Diagnostic>, proo
     if line.iter().any(|t| t.requires.is_empty()) {
         return Some(());
     }
-    let mut p = Problem { atoms: ranges(agent, Var::Now, false)?, splits: vec![] };
-    for a in &agent.asserts {
-        assume(a, &mut p)?;
-    }
+    let mut p = always(agent)?;
     for turn in line {
         // One false condition is enough to keep a reflex from running.
         let mut cases = vec![];
@@ -152,6 +148,66 @@ fn fallback_fits(agent: &Agent, line: &[Turn], diags: &mut Vec<Diagnostic>, proo
             );
         }
         Outcome::GaveUp => diags.push(too_large(span)),
+    }
+    Some(())
+}
+
+/// What is true at any moment, if everything is as declared.
+fn always(agent: &Agent) -> Option<Problem> {
+    let mut p = Problem { atoms: ranges(agent, Var::Now, false)?, splits: vec![] };
+    for a in agent.asserts.iter().chain(&agent.relations) {
+        assume(a, &mut p)?;
+    }
+    Some(p)
+}
+
+/// These quantities, and all that relations connect with them.
+fn related(agent: &Agent, mut about: BTreeSet<usize>) -> BTreeSet<usize> {
+    let groups: Vec<BTreeSet<usize>> = agent.relations.iter().map(mentioned).collect();
+    loop {
+        let before = about.len();
+        for g in &groups {
+            if !g.is_disjoint(&about) {
+                about.extend(g);
+            }
+        }
+        if about.len() == before {
+            return about;
+        }
+    }
+}
+
+/// Describes these quantities after the action, and the relations between them. The
+/// action has to include everything that anybody does to them.
+fn next_moment(agent: &Agent, action: &Action, p: &mut Problem, about: &BTreeSet<usize>) -> Option<()> {
+    transition(agent, action, p, |q| about.contains(&q), true)?;
+    for r in agent.relations.iter().filter(|r| mentioned(r).is_subset(about)) {
+        let later = |c: &Condition| Condition { atom: c.atom.rename(one_tick_later), ..c.clone() };
+        let later = Assert { claim: later(&r.claim), when: r.when.iter().map(later).collect(), ..r.clone() };
+        assume(&later, p)?;
+    }
+    Some(())
+}
+
+/// Assumptions that no world can meet would prove anything. So after every action
+/// there has to be a next moment that meets the relations: the one in which nothing
+/// moves by itself. It is always within the drift, whatever that is.
+fn relations_stay_possible(
+    agent: &Agent,
+    action: &Action,
+    step: &Problem,
+    relations: &[Assert],
+    diags: &mut Vec<Diagnostic>,
+    proofs: &mut Vec<Proof>,
+) -> Option<()> {
+    for r in relations {
+        let about = mentioned(r);
+        let mut after = step.clone();
+        transition(agent, action, &mut after, |q| about.contains(&q), false)?;
+        let help = "a relation is assumed, so no action may contradict it. Let the action change both sides, or make the relation wider";
+        let text = format!("{}` from `relation {}", r.claim.text, r.invariant);
+        let claim = Claim { text: &text, span: r.claim.span, action: Some(action), help: Some(help.into()) };
+        goal(agent, &after, &r.claim.atom, &r.when, one_tick_later, claim, diags, proofs)?;
     }
     Some(())
 }
@@ -189,6 +245,9 @@ fn start_problem(agent: &Agent) -> Option<Problem> {
         }
     }
     p.atoms.extend(agent.start.iter().map(|c| c.atom.clone()));
+    for r in &agent.relations {
+        assume(r, &mut p)?;
+    }
     Some(p)
 }
 
@@ -257,8 +316,9 @@ fn assume(a: &Assert, p: &mut Problem) -> Option<()> {
 
 /// Describes every value after the action. A sensor that reaches the end of its
 /// range stays there, which gives three cases. Leaving out a quantity that nobody
-/// asks about is always correct: less is known then.
-fn transition(agent: &Agent, action: &Action, p: &mut Problem, about: impl Fn(usize) -> bool) -> Option<()> {
+/// asks about is always correct: less is known then. Without `drifts`, this is the one
+/// moment in which nothing moves by itself.
+fn transition(agent: &Agent, action: &Action, p: &mut Problem, about: impl Fn(usize) -> bool, drifts: bool) -> Option<()> {
     for (i, q) in agent.quantities.iter().enumerate().filter(|(i, _)| about(*i)) {
         let (now, next) = (Lin::var(Var::Now(i)), Lin::var(Var::Next(i)));
         let effect = action.effects.iter().find(|e| e.target == i);
@@ -272,6 +332,7 @@ fn transition(agent: &Agent, action: &Action, p: &mut Problem, about: impl Fn(us
                 p.atoms.push(Atom::eq(&next, &moved)?);
                 continue;
             }
+            (Kind::Sense { .. }, Some(r)) if !drifts => (Some(Drift { up: Some(Rat::ZERO), down: Some(Rat::ZERO) }), r),
             (Kind::Sense { drift }, Some(r)) => (*drift, r),
         };
         let (lo, hi) = (Lin::constant(range.0), Lin::constant(range.1));
@@ -281,6 +342,9 @@ fn transition(agent: &Agent, action: &Action, p: &mut Problem, about: impl Fn(us
             continue;
         };
         let raw = moved.add(&drifting(i, d, p)?)?;
+        if drifts {
+            limited(i, &q.limits, p)?;
+        }
         p.splits.push(Split {
             cases: vec![
                 vec![Atom::eq(&next, &raw)?, Atom::ge(&raw, &lo)?, Atom::ge(&hi, &raw)?],
@@ -298,13 +362,34 @@ fn drifting(i: usize, d: Drift, p: &mut Problem) -> Option<Lin> {
         return Some(Lin::default());
     }
     let v = Lin::var(Var::Drift(i));
+    p.atoms.extend(within(&v, d)?);
+    Some(v)
+}
+
+/// What a limit says about a drift.
+fn within(v: &Lin, d: Drift) -> Option<Vec<Atom>> {
+    let mut out = vec![];
     if let Some(down) = d.down {
-        p.atoms.push(Atom::ge(&v, &Lin::constant(down.neg()))?);
+        out.push(Atom::ge(v, &Lin::constant(down.neg()))?);
     }
     if let Some(up) = d.up {
-        p.atoms.push(Atom::ge(&Lin::constant(up), &v)?);
+        out.push(Atom::ge(&Lin::constant(up), v)?);
     }
-    Some(v)
+    Some(out)
+}
+
+/// Adds the limits that depend on the situation before the action: each one holds, or
+/// one of its conditions was false.
+fn limited(i: usize, limits: &[Limit], p: &mut Problem) -> Option<()> {
+    let v = Lin::var(Var::Drift(i));
+    for l in limits {
+        let mut cases = vec![within(&v, l.drift)?];
+        for w in &l.when {
+            cases.extend(w.atom.negations()?.into_iter().map(|n| vec![n]));
+        }
+        p.splits.push(Split { cases });
+    }
+    Some(())
 }
 
 /// Adds the opposite of `claim when conditions`.

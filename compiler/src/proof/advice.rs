@@ -1,7 +1,7 @@
 //! Warnings about programs that are proved and still may not mean what they seem
 //! to. Nothing here affects what is accepted.
 
-use super::{assume, atoms_of_params, goal_atoms, mentioned, ranges, transition};
+use super::{always, assume, atoms_of_params, goal_atoms, mentioned, ranges, transition};
 use crate::diag::Diagnostic;
 use crate::linear::{Atom, Lin, Rel, Var};
 use crate::model::{Agent, Assert, Condition, Kind, RuleTrigger};
@@ -53,17 +53,19 @@ fn invariant(agent: &Agent, a: &Assert, diags: &mut Vec<Diagnostic>) -> Option<(
                 .note(format!("the declared range of {whose} already says it, so it does not hold any action back"))
                 .help("a range is everything that can be measured. Make it as wide as what could really happen"),
         );
+        return Some(());
+    }
+    for r in &agent.relations {
+        assume(r, &mut p)?;
+    }
+    if impossible(&p) {
+        diags.push(
+            Diagnostic::warning(a.claim.span, format!("`{}` is assumed here and not proved", a.claim.text))
+                .note("the relations already say it, so it does not hold any action back")
+                .help("a relation is about the world. Assume only what is true whatever the agent does"),
+        );
     }
     Some(())
-}
-
-/// Everything that is true at any moment.
-fn always(agent: &Agent) -> Option<Problem> {
-    let mut p = Problem { atoms: ranges(agent, Var::Now, false)?, splits: vec![] };
-    for a in &agent.asserts {
-        assume(a, &mut p)?;
-    }
-    Some(p)
 }
 
 fn with(p: &Problem, conditions: &[Condition]) -> Problem {
@@ -151,7 +153,7 @@ fn one_way(agent: &Agent, diags: &mut Vec<Diagnostic>) -> Option<()> {
         let mut stays = true;
         for f in &agent.fallback.together {
             let mut back = with(&lost, &agent.actions[*f].requires);
-            transition(agent, &agent.actions[*f], &mut back, |q| about.contains(&q))?;
+            transition(agent, &agent.actions[*f], &mut back, |q| about.contains(&q), true)?;
             back.atoms.push(c.atom.rename(after));
             stays &= impossible(&back);
         }
@@ -163,7 +165,7 @@ fn one_way(agent: &Agent, diags: &mut Vec<Diagnostic>) -> Option<()> {
             let mut p = with(&always, &action.requires);
             p.atoms.extend(atoms_of_params(action)?);
             p.atoms.push(c.atom.clone());
-            transition(agent, action, &mut p, |q| about.contains(&q))?;
+            transition(agent, action, &mut p, |q| about.contains(&q), true)?;
             p.atoms.extend(c.atom.rename(after).negations()?);
             if matches!(prover::solve(&p), Outcome::Possible(_)) {
                 diags.push(
