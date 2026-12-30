@@ -58,7 +58,7 @@ MISTAKES = [
     ("last: the runtime of a team never updates it", RUN_TEAM, "        self.last = joint;\n", ""),
     ("drift: a limit applies in every situation", PROOF, "        for w in &l.when {\n", "        for w in l.when.iter().take(0) {\n"),
     ("drift: only the first condition of a limit counts", PROOF, "        for w in &l.when {\n", "        for w in l.when.iter().take(1) {\n"),
-    ("drift: the limits of a member are not checked", TEAM, "chain(limits) {", "chain(limits.filter(|_| false)) {"),
+    ("drift: the limits of a member are not checked", TEAM, "for l in &seen.limits {", "for l in seen.limits.iter().take(0) {"),
     ("drift: the runtime ignores a limit that depends", RUN, "if applies {", "if applies && false {"),
     ("drift: the runtime applies a limit in every situation", RUN, "applies &= truth(c, &before, &[])?;", "let _ = truth(c, &before, &[])?;"),
     ("relation: it can contradict an action", PROOF, "relations_stay_possible(agent, action, &step, &agent.relations, diags, proofs)?;", ""),

@@ -499,6 +499,10 @@ fn relevant(p: &Problem) -> BTreeSet<Var> {
         Some(a) if !a.expr.is_constant() => a.expr.terms.keys().copied().collect(),
         _ => last.flat_map(|a| a.expr.terms.keys().copied()).collect(),
     };
+    // The claim is false for any value, so show the conditions.
+    if seen.is_empty() {
+        seen = p.atoms.iter().flat_map(|a| a.expr.terms.keys().copied()).collect();
+    }
     loop {
         let before = seen.len();
         let groups = (p.atoms.iter().map(std::slice::from_ref))
