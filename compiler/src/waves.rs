@@ -53,16 +53,16 @@ impl Piece {
         }
     }
 
-    pub fn rename(&self, f: impl Fn(Var) -> Var + Copy) -> Piece {
+    pub fn rename(&self, f: impl Fn(Var) -> Var + Copy) -> Option<Piece> {
         let mut out = self.clone();
         for w in &mut out.waves {
-            w.strength = w.strength.rename(f);
+            w.strength = w.strength.rename(f)?;
             if let Some(p) = &mut w.phase {
-                p.at = p.at.rename(f);
+                p.at = p.at.rename(f)?;
             }
         }
-        out.limit = out.limit.rename(f);
-        out
+        out.limit = out.limit.rename(f)?;
+        Some(out)
     }
 
     /// How large the sum can be with these values, and its limit. Only for messages,

@@ -7,7 +7,7 @@
 use super::{advice, always, assume_near, at_start, atoms_of_params, drifting, goal, mentioned, next_moment, one_tick_later, related, relations_stay_possible, start_problem, too_large, Claim, Problem, Proof, Told};
 use crate::diag::{Diagnostic, Severity};
 use crate::linear::{Atom, Lin, Var};
-use crate::model::{Action, Agent, Condition, Kind};
+use crate::model::{Action, Agent, Kind};
 use crate::proof::prover::{self, Outcome};
 use crate::team::Team;
 use std::collections::BTreeSet;
@@ -145,10 +145,12 @@ fn assumptions(
                 }
                 // The member knows the conditions of a limit by its own names.
                 let place = |v| if let Var::Now(i) = v { Var::Now(member.places[i]) } else { v };
-                let placed = |c: &Condition| Condition { atom: c.atom.rename(place), ..c.clone() };
-                let limits = seen.limits.iter().map(|l| (l.drift, l.when.iter().map(placed).collect()));
+                let mut limits = vec![(allowed, vec![])];
+                for l in &seen.limits {
+                    limits.push((l.drift, l.when.iter().map(|c| c.rename(place)).collect::<Option<_>>()?));
+                }
                 let mut claims = vec![];
-                for (allowed, when) in [(allowed, vec![])].into_iter().chain(limits) {
+                for (allowed, when) in limits {
                     if let Some(up) = allowed.up {
                         let text = format!("{} rises by at most {}", shared.name, shared.dim.show(up));
                         claims.push((Atom::ge(&Lin::constant(up), &change)?, text, when.clone()));

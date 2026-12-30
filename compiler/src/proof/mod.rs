@@ -233,8 +233,8 @@ fn related(agent: &Agent, mut about: BTreeSet<usize>) -> BTreeSet<usize> {
 fn next_moment(agent: &Agent, action: &Action, p: &mut Problem, about: &BTreeSet<usize>) -> Option<()> {
     transition(agent, action, p, |q| about.contains(&q), true)?;
     for r in agent.relations.iter().filter(|r| mentioned(r).is_subset(about)) {
-        let later = |c: &Condition| Condition { atom: c.atom.rename(one_tick_later), ..c.clone() };
-        let later = Assert { claim: later(&r.claim), when: r.when.iter().map(later).collect(), ..r.clone() };
+        let later = |c: &Condition| c.rename(one_tick_later);
+        let later = Assert { claim: later(&r.claim)?, when: r.when.iter().map(later).collect::<Option<_>>()?, ..r.clone() };
         assume(&later, p)?;
     }
     Some(())
@@ -445,8 +445,10 @@ fn limited(i: usize, limits: &[Limit], p: &mut Problem) -> Option<()> {
 
 /// Adds the opposite of `claim when conditions`.
 fn goal_atoms(claim: &Atom, when: &[Condition], rename: impl Fn(Var) -> Var, p: &mut Problem) -> Option<()> {
-    p.atoms.extend(when.iter().map(|w| w.atom.rename(&rename)));
-    let mut opposite = claim.rename(&rename).negations()?;
+    for w in when {
+        p.atoms.push(w.atom.rename(&rename)?);
+    }
+    let mut opposite = claim.rename(&rename)?.negations()?;
     if opposite.len() == 1 {
         p.atoms.append(&mut opposite);
     } else {

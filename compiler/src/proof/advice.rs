@@ -172,7 +172,7 @@ fn one_way(agent: &Agent, diags: &mut Vec<Diagnostic>) -> Option<()> {
         for f in &agent.fallback.together {
             let mut back = with(&lost, &agent.actions[*f].requires);
             transition(agent, &agent.actions[*f], &mut back, |q| about.contains(&q), true)?;
-            back.atoms.push(c.atom.rename(after));
+            back.atoms.push(c.atom.rename(after)?);
             stays &= impossible(&back);
         }
         if !stays {
@@ -184,7 +184,7 @@ fn one_way(agent: &Agent, diags: &mut Vec<Diagnostic>) -> Option<()> {
             p.atoms.extend(atoms_of_params(action)?);
             p.atoms.push(c.atom.clone());
             transition(agent, action, &mut p, |q| about.contains(&q), true)?;
-            p.atoms.extend(c.atom.rename(after).negations()?);
+            p.atoms.extend(c.atom.rename(after)?.negations()?);
             if matches!(prover::solve(&p), Outcome::Possible(_)) {
                 diags.push(
                     Diagnostic::warning(c.span, format!("`{}` can get stuck", agent.name))
