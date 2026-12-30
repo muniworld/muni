@@ -37,7 +37,7 @@ MISTAKES = [
     ("kernel: cases stay in the list", KERNEL, "atoms.truncate(before);", "let _ = before;"),
     ("proof: drift is ignored", PROOF, "moved.add(&drifting(i, d, p)?)?;\n", "{ let _ = drifting(i, d, p)?; moved };\n"),
     ("proof: drift only goes up", PROOF, "&Lin::constant(down.neg()))?", "&Lin::constant(down.sub(down)?))?"),
-    ("proof: drift only goes down", PROOF, "Atom::ge(&Lin::constant(up), &v)?", "Atom::ge(&Lin::constant(up.sub(up)?), &v)?"),
+    ("proof: drift only goes down", PROOF, "Atom::ge(&Lin::constant(up), v)?", "Atom::ge(&Lin::constant(up.sub(up)?), v)?"),
     ("proof: without a limit it never falls", PROOF, "if let Some(down) = d.down {", "if let Some(down) = d.down.or(Some(Rat::ZERO)) {"),
     ("proof: without a limit it never rises", PROOF, "if let Some(up) = d.up {", "if let Some(up) = d.up.or(Some(Rat::ZERO)) {"),
     ("proof: one direction that stands still is enough", PROOF, "d.up.is_some_and(|d| d.is_zero()) && d.down.is_some_and(|d| d.is_zero())", "d.up.is_some_and(|d| d.is_zero()) || d.down.is_some_and(|d| d.is_zero())"),

@@ -362,13 +362,20 @@ fn drifting(i: usize, d: Drift, p: &mut Problem) -> Option<Lin> {
         return Some(Lin::default());
     }
     let v = Lin::var(Var::Drift(i));
+    p.atoms.extend(within(&v, d)?);
+    Some(v)
+}
+
+/// What a limit says about a drift.
+fn within(v: &Lin, d: Drift) -> Option<Vec<Atom>> {
+    let mut out = vec![];
     if let Some(down) = d.down {
-        p.atoms.push(Atom::ge(&v, &Lin::constant(down.neg()))?);
+        out.push(Atom::ge(v, &Lin::constant(down.neg()))?);
     }
     if let Some(up) = d.up {
-        p.atoms.push(Atom::ge(&Lin::constant(up), &v)?);
+        out.push(Atom::ge(&Lin::constant(up), v)?);
     }
-    Some(v)
+    Some(out)
 }
 
 /// Adds the limits that depend on the situation before the action: each one holds, or
@@ -376,14 +383,7 @@ fn drifting(i: usize, d: Drift, p: &mut Problem) -> Option<Lin> {
 fn limited(i: usize, limits: &[Limit], p: &mut Problem) -> Option<()> {
     let v = Lin::var(Var::Drift(i));
     for l in limits {
-        let mut within = vec![];
-        if let Some(up) = l.drift.up {
-            within.push(Atom::ge(&Lin::constant(up), &v)?);
-        }
-        if let Some(down) = l.drift.down {
-            within.push(Atom::ge(&v, &Lin::constant(down.neg()))?);
-        }
-        let mut cases = vec![within];
+        let mut cases = vec![within(&v, l.drift)?];
         for w in &l.when {
             cases.extend(w.atom.negations()?.into_iter().map(|n| vec![n]));
         }
