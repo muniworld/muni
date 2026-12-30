@@ -1,0 +1,31 @@
+// A home battery with solar panels.
+//
+// It sells what it can spare, and keeps more when the owner worries about a power
+// cut. Whatever it decides, the reserve stays.
+
+agent Battery {
+  state: observed.receiving
+  intent: aligned.careful
+  tick: 15min
+
+  use std.energy.keep_charge(battery = home, capacity = 10kWh, reserve = 2kWh, most = 0.4kWh)
+
+  sense sun.power: power in 0W..5kW
+  sense owner.worry: ratio in 0..1 drift 10%
+
+  perceive household {
+    when owner.worry is sensed with "strong anxiety" {
+      intend firmly.save()
+    }
+    when owner.worry <= 40% and home.charge >= 7kWh {
+      intend calmly.spend()
+    }
+    when sun.power >= 1kW and home.charge <= 9.5kWh {
+      intend calmly.save()
+    }
+  }
+
+  goal ready {
+    prefer home.charge >= 5kWh
+  }
+}

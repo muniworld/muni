@@ -1,6 +1,6 @@
 # RFC 0010: Drift in one direction
 
-Status: accepted
+Status: accepted, implemented in version 0.3.3
 
 ## Problem
 

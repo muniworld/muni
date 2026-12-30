@@ -1,0 +1,37 @@
+// A companion put together from the standard library.
+//
+// Every part is copied into the agent, and then all of it is proved together.
+// `spec/standard-library.md` lists the parts.
+
+agent Companion {
+  state: observed.seeing
+  intent: aligned.careful
+  tick: 100ms
+
+  use std.space.keep_distance(other = human, nearest = 0.8m)
+  use std.motion.slow_near(other = human, near = 1.5m)
+
+  // Between rules that are equally certain, the first one wins. So feelings come
+  // first, then the pace, and then company.
+  use std.people.notice_stress(other = human)
+
+  // Your own actions work together with the parts. This one changes both the
+  // distance and the speed, so it has to say when that is fine.
+  action catch_up(by: length in 0.3m..0.6m): aligned.focused
+    requires distance(self, human) >= 3m
+  {
+    distance(self, human) -= by
+    speed.limit = 1m/s
+  }
+
+  perceive pace {
+    when distance(self, human) > 3m and human.stress <= 30% {
+      intend calmly.catch_up()
+    }
+    when speed.limit > 0.3m/s {
+      intend take_time
+    }
+  }
+
+  use std.space.approach(other = human, nearest = 0.8m)
+}

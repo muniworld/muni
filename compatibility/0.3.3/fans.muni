@@ -1,0 +1,55 @@
+// Two fans on the frame of one bed, for a child who sleeps lightly.
+//
+// Each fan shakes the frame a little. Whether that is felt does not depend on the fans
+// alone, but on how they stand to each other: in step they add up, and against each
+// other they cancel. The agent feels how far apart they are, and runs them faster only
+// when they cancel. The frame never shakes with more than 4 N.
+agent Fans {
+  state: observed.receiving
+  intent: aligned.careful
+  tick: 5s
+
+  // The fans never turn at exactly the same speed, so this changes slowly.
+  sense fans.apart: angle in 0deg..180deg drift 5deg
+  sense room.warmth: ratio in 0..1 drift 2%
+
+  var left.shake: force in 0N..3N = 0N
+  var right.shake: force in 0N..3N = 0N
+
+  reflex slow_down: reflex.release {
+    left.shake = 1N
+    right.shake = 1N
+  }
+  action blow_gently(by: force in 1N..1.9N) {
+    left.shake = by
+    right.shake = by
+  }
+  action blow_firmly(by: force in 2N..3N)
+    requires fans.apart >= 115deg
+  {
+    left.shake = by
+    right.shake = by
+  }
+
+  fallback slow_down
+
+  perceive sleeper {
+    when room.warmth is sensed with "the child kicks off the blanket" and fans.apart >= 115deg {
+      intend blow_firmly()
+    }
+    when room.warmth >= 60% and fans.apart >= 115deg {
+      intend calmly.blow_firmly()
+    }
+    when room.warmth >= 30% {
+      intend blow_gently()
+    }
+  }
+
+  invariant quiet_bed {
+    assert size(left.shake at 0deg + right.shake at fans.apart) <= 4N
+  }
+
+  goal fresh_air {
+    prefer left.shake >= 1.4N
+  }
+}

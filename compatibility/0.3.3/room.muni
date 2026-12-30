@@ -1,0 +1,39 @@
+// The heating of a shared room, without any robot.
+//
+// The proof is about the temperature. The intuition layer reads how people feel,
+// and decides where in the safe range to be.
+
+agent Room {
+  state: observed.touching
+  intent: aligned.gentle
+  tick: 10min
+
+  use std.climate.keep_warm(room = office, coldest = 18degC, warmest = 25degC)
+
+  // From a button with a smile on it, a survey or a microphone.
+  sense people.discomfort: ratio in 0..1 drift 15%
+
+  perceive comfort {
+    when office.temperature < 20.5degC {
+      intend calmly.warm()
+    }
+    when office.temperature > 22.5degC {
+      intend calmly.cool()
+    }
+    // In between, it depends on the people.
+    when office.temperature < 21.5degC and people.discomfort is sensed with "strong tension" {
+      intend gently.warm()
+    }
+    when office.temperature > 21.5degC and people.discomfort is sensed with "strong tension" {
+      intend gently.cool()
+    }
+    when office.temperature >= 20.5degC and office.temperature <= 22.5degC and people.discomfort <= 50% {
+      intend leave_as_is
+    }
+  }
+
+  goal pleasant {
+    prefer office.temperature >= 20degC
+    prefer office.temperature <= 23degC
+  }
+}

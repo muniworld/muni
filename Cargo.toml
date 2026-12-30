@@ -3,15 +3,15 @@ members = ["compiler", "interfaces", "playground", "runtime"]
 resolver = "2"
 
 [workspace.package]
-version = "0.3.2"
+version = "0.3.3"
 edition = "2021"
 license = "MIT"
 repository = "https://github.com/muniworld/muni"
 rust-version = "1.82"
 
 [workspace.dependencies]
-muni-compiler = { path = "compiler", version = "0.3.2" }
-muni-interfaces = { path = "interfaces", version = "0.3.2" }
+muni-compiler = { path = "compiler", version = "0.3.3" }
+muni-interfaces = { path = "interfaces", version = "0.3.3" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 

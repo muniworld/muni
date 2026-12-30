@@ -1,0 +1,33 @@
+// This program is wrong on purpose. `muni check` finds the mistake and shows
+// a situation in which the robot would come too close.
+
+agent TooEager {
+  state: observed.seeing
+  intent: aligned.exploring
+
+  sense distance(self, human): length in 0m..5m drift 0.1m
+
+  start when distance(self, human) >= 1m
+
+  reflex retreat {
+    distance(self, human) += 0.2m
+  }
+
+  action approach(step: length in 0m..0.3m)
+    requires distance(self, human) >= 1m
+  {
+    distance(self, human) -= step
+  }
+
+  fallback retreat
+
+  perceive environment {
+    when distance(self, human) > 1m {
+      intend approach
+    }
+  }
+
+  invariant safe_boundary {
+    assert distance(self, human) >= 0.8m
+  }
+}

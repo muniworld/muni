@@ -1,0 +1,84 @@
+// A room with a heat pump. Its compressor has to rest for ten minutes before it
+// changes between heating and cooling, so no single fallback fits every situation:
+// heating is wrong when it is warm, waiting is wrong near the limits, and turning
+// around at once is wrong always.
+agent Room {
+  state: observed.touching
+  intent: aligned.careful
+  tick: 5min
+
+  sense room.temperature: temperature in -30degC..60degC drift 0.5degC
+  sense people.cold: ratio in 0..1
+  // What the compressor does: 1 is heating, -1 is cooling and 0 is resting.
+  var compressor: ratio in -1..1 = 0
+  // How long ago it heated and cooled.
+  var since.heating: time = 10min
+  var since.cooling: time = 10min
+  start when room.temperature >= 20degC and room.temperature <= 24degC
+
+  reflex heat
+    requires room.temperature <= 20degC and since.cooling >= 10min
+  {
+    room.temperature += 1degC
+    compressor = 1
+    since.heating = 0min
+    since.cooling += tick
+  }
+  action a_little_warmer
+    requires room.temperature >= 20degC and room.temperature <= 23degC and since.cooling >= 10min
+  {
+    room.temperature += 0.5degC
+    compressor = 1
+    since.heating = 0min
+    since.cooling += tick
+  }
+  reflex cool
+    requires room.temperature >= 24degC and since.heating >= 10min
+  {
+    room.temperature -= 1degC
+    compressor = -1
+    since.heating += tick
+    since.cooling = 0min
+  }
+  reflex wait
+    requires room.temperature >= 18.5degC and room.temperature <= 25.5degC
+  {
+    compressor = 0
+    since.heating += tick
+    since.cooling += tick
+  }
+
+  // The first one that is allowed runs. It is proved that there always is one.
+  fallback heat else cool else wait
+
+  perceive people {
+    when people.cold is sensed with "someone rubs their hands" and room.temperature <= 22degC {
+      intend a_little_warmer
+    }
+  }
+
+  invariant livable {
+    assert room.temperature >= 18degC
+    assert room.temperature <= 26degC
+  }
+  invariant compressor_rests {
+    assert since.cooling >= 10min when compressor > 0
+    assert since.heating >= 10min when compressor < 0
+    assert since.heating <= 0min when compressor > 0
+    assert since.cooling <= 0min when compressor < 0
+  }
+  // While the compressor rests, there is still room before the other limit.
+  invariant room_to_rest {
+    assert since.heating >= 0min
+    assert since.cooling >= 0min
+    assert room.temperature >= 20degC when since.cooling < 5min
+    assert room.temperature >= 19degC when since.cooling < 10min
+    assert room.temperature <= 24degC when since.heating < 5min
+    assert room.temperature <= 25degC when since.heating < 10min
+  }
+
+  goal pleasant {
+    prefer room.temperature >= 20degC
+    prefer room.temperature <= 23degC
+  }
+}

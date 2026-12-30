@@ -1,0 +1,24 @@
+// A cart that keeps someone company in a corridor.
+//
+// `bridges/mujoco_cart.py` moves it with real physics: it has weight, its motor has
+// a limit, and the person walks as they like.
+
+agent Cart {
+  state: observed.seeing
+  intent: aligned.careful
+  tick: 1s
+
+  // 0.6m/s covers someone who walks slowly, plus the error of the motor.
+  use std.space.keep_distance(other = person, nearest = 0.8m, closing_speed = 0.6m/s, reach = 10m, stride = 0.9m)
+
+  sense person.tension: ratio in 0..1
+
+  // Rules that are equally sure run in the order in which they are written.
+  perceive person {
+    when person.tension >= 70% {
+      intend gently.give_space()
+    }
+  }
+
+  use std.space.approach(other = person, nearest = 0.8m, closing_speed = 0.6m/s, comfortable = 2.5m)
+}

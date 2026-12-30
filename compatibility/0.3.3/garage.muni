@@ -1,0 +1,67 @@
+// Two car chargers on one fuse.
+//
+// Each charger decides for itself, at the same moment as the other. The team proves
+// that together they never draw more than the fuse allows.
+
+agent Charger {
+  state: observed.receiving
+  intent: aligned.careful
+  tick: 1min
+
+  var draw: current in 0A..16A = 0A
+  sense neighbor.draw: current in 0A..16A
+  sense driver.hurry: ratio in 0..1 drift 5%
+
+  reflex pause: reflex.release {
+    draw = 0A
+  }
+
+  // Both can do this in the same minute, so there must be room for two steps.
+  action speed_up(by: current in 0A..2A): aligned.focused
+    requires draw + neighbor.draw <= 20A and draw + by <= 16A
+  {
+    draw += by
+  }
+
+  action make_room(by: current in 0A..2A): aligned.gentle
+    requires draw - by >= 0A
+  {
+    draw -= by
+  }
+
+  action keep_going: aligned.careful {}
+
+  fallback pause
+
+  perceive driver {
+    when driver.hurry is sensed with "calm" and draw >= 8A and neighbor.draw >= 8A {
+      intend calmly.make_room()
+    }
+    when driver.hurry >= 30% and draw <= 14A and draw + neighbor.draw <= 20A {
+      intend firmly.speed_up()
+    }
+    when driver.hurry < 30% and draw <= 6A and draw + neighbor.draw <= 20A {
+      intend gently.speed_up()
+    }
+    when draw >= 0A {
+      intend keep_going
+    }
+  }
+
+  goal charged {
+    prefer draw >= 6A
+  }
+}
+
+team Garage {
+  agent left: Charger
+  agent right: Charger
+
+  // What one of them senses is what the other one draws.
+  link right.neighbor.draw = left.draw
+  link left.neighbor.draw = right.draw
+
+  invariant fuse {
+    assert left.draw + right.draw <= 24A
+  }
+}
