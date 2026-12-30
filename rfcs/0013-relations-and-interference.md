@@ -170,11 +170,10 @@ For the other two parts:
 - **A library part instead of `size`.** A part cannot compute a cosine or repeat a line for each direction.
 - **Write relations as invariants that are not proved.** Then a reader could no longer trust the word `invariant`.
 - **An error for each sensor**, as in `sense gauge.a: torque in 0Nm..20Nm error 0.5Nm`. That assumes a true value behind the reading. A relation needs only the readings, which is all that the runtime can check. Today a reading is taken as it is, and an author has to put its error into `drift` and into the limits.
-- **Quantum states as values of the language.** Interference of waves and of quantum amplitudes follows the same rule, and the first can be used as described here. A quantum state is different in what can be known. It cannot be sensed, only measured, which changes it. A measurement gives one result with a certain probability, while Muni promises things for every tick and not for most of them. And the numbers that describe it double with every added qubit. Muni can control the devices around a quantum system today: lasers, temperatures, and measured results as `sense`. More than that needs an RFC of its own, about probabilities first.
+- **Quantum states as values of the language.** Decided: this RFC is about waves only. Interference of waves and of quantum amplitudes follows the same rule, and the first can be used as described here. A quantum state is different in what can be known. It cannot be sensed, only measured, which changes it. A measurement gives one result with a certain probability, while Muni promises things for every tick and not for most of them. And the numbers that describe it double with every added qubit. Muni can control the devices around a quantum system today: lasers, temperatures, and measured results as `sense`. More than that needs an RFC of its own, about probabilities first.
 
 ## Open questions
 
-- **Are waves enough, or should Muni describe quantum states too?** This draft proposes waves only.
 - **A phase goes round.** From 359 to 0 degrees is a small step, but `drift` sees a jump of 359. A sensed phase that can pass 0 needs a kind of range that closes on itself.
 - **Can a relation widen steadily**, and not only in steps, as in "0.01 Nm more for every hour"? It would be a straight line and could be proved, but it needs units such as torque per time.
 - **A lower limit**, such as "the two loudspeakers must be heard". The allowed values then surround a hole, and one set of straight lines cannot describe that. It could be split into cases.
