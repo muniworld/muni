@@ -1,6 +1,6 @@
 # RFC 0013: Relations and interference
 
-Status: accepted
+Status: accepted, implemented in version 0.3.3
 
 ## Problem
 

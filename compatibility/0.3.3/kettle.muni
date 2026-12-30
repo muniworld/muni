@@ -1,0 +1,64 @@
+// A kettle on a stove with embers, for a room in which people drink tea.
+//
+// It never boils over. The less water there is, the faster the embers heat it, and
+// its two thermometers never quite agree. Neither of them is the right one: the agent
+// asks the lower one, and what it promises is true for both.
+agent Kettle {
+  state: observed.touching
+  intent: aligned.careful
+  tick: 10s
+
+  sense water.level: length in 0cm..30cm
+  sense lower.reading: temperature in 0degC..150degC
+    drift up 5degC
+    drift up 1degC when water.level >= 10cm
+  sense upper.reading: temperature in 0degC..150degC
+    drift up 5degC
+    drift up 1degC when water.level >= 10cm
+  sense guests.waiting: ratio in 0..1 drift 10%
+
+  relation thermometers {
+    assume upper.reading - lower.reading <= 2degC
+    assume lower.reading - upper.reading <= 2degC
+  }
+
+  start when lower.reading <= 60degC
+
+  // Allowed in every situation, also with hardly any water.
+  reflex pour_cold_water: reflex.release {
+    lower.reading -= 5degC
+    upper.reading -= 5degC
+  }
+  action open_the_vent
+    requires water.level >= 10cm and lower.reading <= 93degC
+  {
+    lower.reading += 2degC
+    upper.reading += 2degC
+  }
+  action leave_it
+    requires water.level >= 10cm and lower.reading <= 95degC
+  {}
+
+  fallback pour_cold_water
+
+  perceive guests {
+    when guests.waiting is sensed with "someone looks at the kettle" and lower.reading <= 93degC {
+      intend open_the_vent
+    }
+    when lower.reading <= 80degC {
+      intend open_the_vent
+    }
+    when lower.reading <= 95degC {
+      intend leave_it
+    }
+  }
+
+  invariant never_boils_over {
+    assert lower.reading <= 98degC
+    assert upper.reading <= 98degC
+  }
+
+  goal ready_for_tea {
+    prefer lower.reading >= 80degC
+  }
+}

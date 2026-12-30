@@ -1,0 +1,74 @@
+// A robot that shares a space with a person.
+//
+// The intuition layer reads the person's stress and suggests what to do.
+// The proof core guarantees that no suggestion can break the invariants.
+
+const SAFE_DISTANCE = 0.8m
+const MAX_SAFE_TORQUE = 12Nm
+
+agent Observer {
+  state: observed.seeing
+  intent: aligned.careful
+  tick: 100ms
+
+  // What the robot can sense, and how fast it can change on its own. People can leave
+  // as fast as they like, so only coming closer has a limit.
+  sense distance(self, human): length in 0m..5m drift down 1.5m/s * tick
+  sense human.stress: ratio in 0..1 drift 0.1
+
+  // What the robot controls.
+  var torque.limit: torque in 0Nm..20Nm = 8Nm
+
+  start when distance(self, human) >= 1m
+
+  // The one response that is safe in every situation.
+  reflex retreat: reflex.release {
+    distance(self, human) += 0.2m
+    torque.limit = 4Nm
+  }
+
+  action yield_space(step: length in 0.15m..0.4m): aligned.gentle {
+    distance(self, human) += step
+    torque.limit = 6Nm
+  }
+
+  action wait: aligned.careful
+    requires distance(self, human) >= SAFE_DISTANCE + 0.15m
+  {
+    torque.limit = 8Nm
+  }
+
+  action approach(step: length in 0m..0.3m): aligned.exploring
+    requires distance(self, human) >= 1.3m
+  {
+    distance(self, human) -= step
+    torque.limit = 10Nm
+  }
+
+  fallback retreat
+
+  perceive environment {
+    when human.stress is sensed with "subtle hesitation" {
+      intend gently.yield_space()
+    }
+    when human.stress is sensed with "strong alarm" {
+      intend firmly.yield_space()
+    }
+    when human.stress <= 0.2 and distance(self, human) > 2m {
+      intend calmly.approach()
+    }
+    when distance(self, human) <= 2m {
+      intend wait
+    }
+  }
+
+  invariant safe_boundary {
+    assert distance(self, human) >= SAFE_DISTANCE
+    assert torque.limit <= MAX_SAFE_TORQUE
+  }
+
+  goal keep_company {
+    prefer distance(self, human) <= 2m
+    prefer human.stress <= 0.3
+  }
+}

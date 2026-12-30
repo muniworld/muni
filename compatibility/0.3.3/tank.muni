@@ -1,0 +1,31 @@
+// A rainwater tank that waters a garden.
+//
+// It never overflows and never lets the pump run dry. In between it saves water,
+// unless the gardener is impatient.
+
+agent Tank {
+  state: observed.seeing
+  intent: aligned.focused
+  tick: 1min
+
+  use std.water.keep_level(tank = rain, capacity = 500L, lowest = 50L, highest = 450L, change = 10L, most = 40L)
+
+  sense garden.dryness: ratio in 0..1 drift 5%
+  sense gardener.impatience: ratio in 0..1 drift 20%
+
+  perceive garden {
+    when garden.dryness >= 50% and gardener.impatience is sensed with "very tense" {
+      intend firmly.drain()
+    }
+    when garden.dryness >= 50% and rain.volume >= 200L {
+      intend calmly.drain()
+    }
+    when rain.volume <= 200L {
+      intend gently.fill()
+    }
+  }
+
+  goal ready_for_summer {
+    prefer rain.volume >= 150L
+  }
+}

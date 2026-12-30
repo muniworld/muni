@@ -10,7 +10,7 @@ authors:
   - name: "The Muni contributors"
 repository-code: "https://github.com/muniworld/muni"
 license: MIT
-version: "0.3.2"
+version: "0.3.3"
 keywords:
   - programming-language
   - formal-verification

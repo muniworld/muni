@@ -13,10 +13,10 @@ An RFC records a decision about Muni and the reasons for it. The [`spec/`](../sp
 | [0007](0007-teams.md) | Teams | accepted, implemented in version 0.3 |
 | [0008](0008-short-numbers.md) | Short numbers | accepted, implemented in version 0.3.1 |
 | [0009](0009-fallbacks-that-fit-the-situation.md) | Fallbacks that fit the situation | accepted, implemented in version 0.3.2 |
-| [0010](0010-drift-in-one-direction.md) | Drift in one direction | accepted |
-| [0011](0011-the-value-before.md) | What a decision was based on | accepted |
+| [0010](0010-drift-in-one-direction.md) | Drift in one direction | accepted, implemented in version 0.3.3 |
+| [0011](0011-the-value-before.md) | What a decision was based on | accepted, implemented in version 0.3.3 |
 | [0012](0012-or.md) | `or` after `when` | proposed |
-| [0013](0013-relations-and-interference.md) | Relations and interference | accepted |
+| [0013](0013-relations-and-interference.md) | Relations and interference | accepted, implemented in version 0.3.3 |
 
 ## When to write one
 

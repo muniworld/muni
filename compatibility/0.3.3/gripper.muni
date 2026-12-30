@@ -1,0 +1,55 @@
+// A gripper that handles fragile and sturdy objects.
+//
+// Shows a conditional invariant: the force limit depends on how fragile the
+// object is, and the fragility reading may jump at any time.
+
+agent Gripper {
+  state: observed.touching
+  intent: aligned.gentle
+
+  // No `drift`, so a new object can appear with any fragility.
+  sense object.fragility: ratio in 0..1
+  // Wear changes slowly, at most one percent per tick.
+  sense object.wear: ratio in 0..1 drift 1%
+
+  var grip.force: force in 0N..30N = 0N
+
+  reflex open: reflex.release {
+    grip.force = 0N
+  }
+
+  // Safe for every object, because the reading can change before the next tick.
+  action hold_softly(amount: force in 1N..5N): aligned.gentle {
+    grip.force = amount
+  }
+
+  // More force, but only while the object is far from worn.
+  action hold_firmly(amount: force in 5N..20N): aligned.focused
+    requires object.wear <= 40%
+  {
+    grip.force = amount
+  }
+
+  fallback open
+
+  perceive object {
+    when object.fragility is sensed with "very delicate" {
+      intend gently.hold_softly()
+    }
+    when object.fragility < 0.3 {
+      intend calmly.hold_firmly()
+    }
+    when object.fragility >= 0.3 {
+      intend calmly.hold_softly()
+    }
+  }
+
+  invariant no_damage {
+    assert grip.force <= 20N
+    assert grip.force <= 5N when object.wear > 50%
+  }
+
+  goal secure {
+    prefer grip.force >= 3N
+  }
+}

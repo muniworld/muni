@@ -1,6 +1,6 @@
 # RFC 0011: What a decision was based on
 
-Status: accepted
+Status: accepted, implemented in version 0.3.3
 
 ## Problem
 
