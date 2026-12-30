@@ -66,8 +66,9 @@ impl Lin {
     pub fn scale(&self, k: Rat) -> Option<Lin> {
         Lin::default().add_scaled(k, self)
     }
-    pub fn rename(&self, f: impl Fn(Var) -> Var) -> Lin {
-        Lin { terms: self.terms.iter().map(|(v, c)| (f(*v), *c)).collect(), constant: self.constant }
+    /// If two variables get the same name, their coefficients add up.
+    pub fn rename(&self, f: impl Fn(Var) -> Var) -> Option<Lin> {
+        self.terms.iter().try_fold(Lin::constant(self.constant), |sum, (v, c)| sum.add_scaled(*c, &Lin::var(f(*v))))
     }
     pub fn eval(&self, value: impl Fn(Var) -> Rat) -> Option<Rat> {
         self.terms.iter().try_fold(self.constant, |acc, (v, c)| acc.add(c.mul(value(*v))?))
@@ -120,7 +121,7 @@ impl Atom {
             Rel::Eq => v.is_zero(),
         })
     }
-    pub fn rename(&self, f: impl Fn(Var) -> Var) -> Atom {
-        Atom { expr: self.expr.rename(f), rel: self.rel }
+    pub fn rename(&self, f: impl Fn(Var) -> Var) -> Option<Atom> {
+        Some(Atom { expr: self.expr.rename(f)?, rel: self.rel })
     }
 }

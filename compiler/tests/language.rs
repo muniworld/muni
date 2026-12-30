@@ -463,6 +463,29 @@ fn looking_back_proves_nothing_about_now() {
     assert!(messages(&src).contains("cannot prove that `seen <= 0Nm` holds after `look`"), "{}", messages(&src));
 }
 
+/// At the start both are the same, so the difference is 0, and not one of the two.
+#[test]
+fn at_the_start_nothing_has_changed_yet() {
+    let agent = |claim: &str| {
+        format!(
+            "agent R {{ state: observed.steady intent: aligned.careful
+               sense x: ratio in 5..40 drift 2
+               var y: ratio in 0..9 = 5
+               reflex rest {{ y = y }}
+               fallback rest
+               invariant steady {{ assert {claim} }}
+             }}"
+        )
+    };
+    for good in ["last x - x <= 2", "x - last x <= 2", "last y - y <= 0", "2 * x - last x >= 3"] {
+        assert!(check(&agent(good)).is_proved(), "{good}: {}", messages(&agent(good)));
+    }
+    for bad in ["last y - y >= 1 when y >= 1", "last x - x >= 1", "x - last x >= 1"] {
+        let text = messages(&agent(bad));
+        assert!(text.contains("holds when the agent starts"), "{bad}: {text}");
+    }
+}
+
 #[test]
 fn mistakes_with_last_are_explained() {
     let asks = "torque <= 10Nm";

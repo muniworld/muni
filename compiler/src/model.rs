@@ -113,6 +113,12 @@ pub struct Condition {
     pub span: Span,
 }
 
+impl Condition {
+    pub fn rename(&self, f: impl Fn(Var) -> Var) -> Option<Condition> {
+        Some(Condition { atom: self.atom.rename(f)?, text: self.text.clone(), span: self.span })
+    }
+}
+
 #[derive(Clone, Debug)]
 pub struct Param {
     pub name: String,

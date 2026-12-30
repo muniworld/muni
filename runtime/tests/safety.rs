@@ -519,6 +519,31 @@ fn a_false_invariant_is_enough_for_the_fallback() {
     assert!(records.last().unwrap().invariants_hold, "it never recovered");
 }
 
+/// The runtime compares with the value one tick earlier, and not with the one now.
+#[test]
+fn a_jump_breaks_an_invariant_about_one_tick_earlier() {
+    let src = "agent R {
+        state: observed.steady intent: aligned.careful
+        sense x: ratio in 0..40 drift 2
+        var y: ratio in 0..9 = 0
+        reflex rest { y = 0 }
+        action more { y = 9 }
+        fallback rest
+        perceive all { when x >= 0 { intend more } }
+        invariant steady { assert last x - x <= 2 assert x - last x <= 2 }
+      }";
+    let report = check(src);
+    assert!(report.is_proved(), "{:?}", report.diagnostics);
+    let mut world = SimWorld::new(&report.program.as_ref().unwrap().agents[0], Disturbance::None, 0).unwrap();
+    assert!(world.set("x", Rat::int(20)));
+    let mut ex = Executor::start(&report, None, &mut world).unwrap();
+    for (x, held) in [(20, true), (30, false), (30, true), (10, false), (10, true)] {
+        assert!(world.set("x", Rat::int(x)));
+        let r = ex.step(&mut world, &mut Always("aligned.careful")).unwrap();
+        assert_eq!(r.invariants_hold, held, "{r:?}");
+    }
+}
+
 /// Numbers that need another digit every tick are kept short, and stay on the safe side.
 #[test]
 fn an_agent_can_run_for_ever() {
