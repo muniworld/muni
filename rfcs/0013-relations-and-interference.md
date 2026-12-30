@@ -55,7 +55,11 @@ relation floats {
 - The runtime checks it on every tick. If it is broken, that is a broken assumption, and the fallback runs.
 - A cause is written the same way: "whenever A, then B" is `assume B when A`. Muni does not ask *why* two things go together.
 
-**There is no absolute reading.** An invariant speaks about what a certain sensor reads. With a relation, a limit that is kept on one gauge can be proved for the other one too, with the difference between them as the margin. So a promise can hold for every observer that the relation covers.
+**There is no absolute reading, only a reference.** An invariant speaks about what a certain sensor reads. That sensor is the point of view from which the others are described. It is not the true one, and not the only one possible:
+
+- The relation says how to get from the reference to another view. A limit that is kept on `gauge.a` can be proved for `gauge.b` too, with the difference between them as the margin. So a promise can hold for every observer that the relation covers.
+- The author may choose `gauge.b` as the reference instead. The relation stays the same, and only the margin moves to the other side.
+- A view that no relation connects to the reference is not covered, and the proof says nothing about it.
 
 ### 2. A drift that depends on the situation
 
@@ -80,7 +84,7 @@ invariant neutral {
 
 `size(...)` is the strength of what results when waves of the same frequency meet. `at` gives the phase of each one.
 
-- **Only differences between phases matter.** `at 0deg` and `at 120deg` mean the same as `at 40deg` and `at 160deg`. A phase is a reading against a reference, so all phases in one `size` must have the same reference. There is no phase "in itself".
+- **Only differences between phases matter.** `at 0deg` and `at 120deg` mean the same as `at 40deg` and `at 160deg`. A phase is a reading against a reference, as with the gauges. Any reference will do, but all phases in one `size` must share it. There is no phase "in itself".
 - **A phase that is known roughly** is a range, as in `right.draw at 110deg..130deg`. The result must hold for all of it.
 - **A phase that is sensed** is a quantity, as in `right.draw at phase`.
 - **A phase that is not known** is left out. Then the wave counts in full, as if it were in step with everything else. Not knowing the relation is allowed, and it costs the most.
