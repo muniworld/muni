@@ -12,6 +12,7 @@ jobs:
       - run: rustup toolchain install stable --profile minimal --component clippy && rustup default stable
       - run: cargo test --locked
       - run: cargo clippy --locked --all-targets -- -D warnings
+      - run: node worker/test.mjs
   planted:
     runs-on: ubuntu-latest
     strategy:
