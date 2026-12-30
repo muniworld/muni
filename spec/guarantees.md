@@ -8,9 +8,9 @@ Suppose `muni check` accepts a program, and suppose that while it runs:
 - between ticks each reading changes by the action's stated effect plus at most its `drift`, in the directions that it limits, and a sensor at the end of its range stays there,
 - exactly one action or reflex runs per tick.
 
-Then every `invariant` and every range of a `var` is true at every tick, for every possible behavior of the intuition layer.
+Then every `invariant` and every range of a `var` is true at every tick, for every possible behavior of the intuition layer. Where an invariant says `last`, it means the values on which the action one tick earlier was decided, and at the start those of the start.
 
-The proof is by induction. The invariants hold at the start. Each action keeps them whenever its `requires` is true, for every value of its parameters, and in every situation there is a fallback whose `requires` is true. The runtime only runs an action when its `requires` is true. For a team, the step is one action of every member, in every combination.
+The proof is by induction. The invariants hold at the start. Each action keeps them whenever its `requires` is true, for every value of its parameters, and in every situation there is a fallback whose `requires` is true. An invariant with `last` is proved after every action like the others, but no other proof relies on it. The runtime only runs an action when its `requires` is true. For a team, the step is one action of every member, in every combination.
 
 ## What happens when an assumption is broken
 
@@ -44,6 +44,7 @@ No warning does not mean that a program is useful. These are the cases that can 
 
 - **Time.** Muni does not prove that a tick finishes in time.
 - **Between ticks.** Invariants are about the moments when the agent reads its sensors.
+- **Longer stretches of time.** With `last` an invariant can compare two ticks that follow each other. A promise about three or more needs a `var` that the actions keep up to date, and the proof does not know what that `var` is meant to stand for.
 - **Liveness.** A program that always falls back is safe and useless. The compiler finds one simple way to get there and warns. `goal` measures progress but proves nothing.
 - **Agents outside a team.** A [team](language.md#teams) is proved together. Any other agent is part of the environment, and must be covered by `drift`.
 - **Members of a team that do not keep time together.** The proof assumes that they sense the same moment and act in the same tick. If they run on different machines, something has to make sure of that.

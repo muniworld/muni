@@ -4,7 +4,7 @@
 //! senses by no more than its `drift`. Here that assumption is proved for every
 //! linked quantity, and the invariants of the team for every combination of actions.
 
-use super::{advice, assume, atoms_of_params, drifting, goal, mentioned, ranges, start_problem, too_large, transition, Claim, Problem, Proof};
+use super::{advice, assume, at_start, atoms_of_params, drifting, goal, mentioned, one_tick_later, ranges, start_problem, too_large, transition, Claim, Problem, Proof};
 use crate::diag::{Diagnostic, Severity};
 use crate::linear::{Atom, Lin, Var};
 use crate::model::{Action, Agent, Assert, Kind};
@@ -37,7 +37,7 @@ fn prove_all(team: &Team, agents: &[Agent], diags: &mut Vec<Diagnostic>, proofs:
     }
     for a in &team.asserts {
         let claim = Claim { text: &a.claim.text, span: a.claim.span, action: None, help: None };
-        goal(joint, &start, &a.claim.atom, &a.when, |v| v, claim, diags, proofs)?;
+        goal(joint, &start, &a.claim.atom, &a.when, at_start, claim, diags, proofs)?;
     }
 
     let mut now = Problem { atoms: ranges(joint, Var::Now, false)?, splits: vec![] };
@@ -77,10 +77,6 @@ fn invariant(
     let movers: BTreeSet<usize> = about.iter().flat_map(|q| team.movers(agents, *q)).collect();
     // Without movers the environment can still change it, during any action.
     let movers = if movers.is_empty() { vec![0] } else { movers.into_iter().collect() };
-    let next = |v| match v {
-        Var::Now(i) => Var::Next(i),
-        other => other,
-    };
     for choice in combinations(team, agents, &movers, left)? {
         let action = team.together(&choice)?;
         let mut step = running(now, &action)?;
@@ -89,7 +85,7 @@ fn invariant(
             "all of them can act in the same tick, so each must leave room for what the others do".to_string()
         });
         let claim = Claim { text: &a.claim.text, span: a.claim.span, action: Some(&action), help };
-        goal(&team.joint, &step, &a.claim.atom, &a.when, next, claim, diags, proofs)?;
+        goal(&team.joint, &step, &a.claim.atom, &a.when, one_tick_later, claim, diags, proofs)?;
     }
     Some(())
 }

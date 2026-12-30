@@ -32,6 +32,7 @@ pub fn invariants(agent: &Agent, asserts: &[Assert], diags: &mut Vec<Diagnostic>
 
 fn invariant(agent: &Agent, a: &Assert, diags: &mut Vec<Diagnostic>) -> Option<()> {
     let mut p = Problem { atoms: ranges(agent, Var::Now, false)?, splits: vec![] };
+    p.atoms.extend(ranges(agent, Var::Last, false)?);
     p.atoms.extend(a.when.iter().map(|w| w.atom.clone()));
     if impossible(&p) {
         diags.push(
@@ -42,6 +43,7 @@ fn invariant(agent: &Agent, a: &Assert, diags: &mut Vec<Diagnostic>) -> Option<(
     }
     // The range of a `var` is proved, but that of a sensor is only assumed.
     let mut p = Problem { atoms: ranges(agent, Var::Now, true)?, splits: vec![] };
+    p.atoms.extend(ranges(agent, Var::Last, true)?);
     goal_atoms(&a.claim.atom, &a.when, |v| v, &mut p)?;
     if impossible(&p) {
         let mut sensed = mentioned(a).into_iter().map(|i| &agent.quantities[i]).filter(|q| matches!(q.kind, Kind::Sense { .. }));

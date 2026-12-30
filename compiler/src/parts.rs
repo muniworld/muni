@@ -170,6 +170,7 @@ impl Values {
                 Some((v, d)) => Expr::Number(*v, *d, self.span(n.span)),
                 None => Expr::Ref(self.quantity(n)),
             },
+            Expr::Last(e, s) => Expr::Last(Box::new(self.expr(e)), self.span(*s)),
             Expr::Neg(e, s) => Expr::Neg(Box::new(self.expr(e)), self.span(*s)),
             Expr::Bin(a, op, b) => Expr::Bin(Box::new(self.expr(a)), *op, Box::new(self.expr(b))),
         }

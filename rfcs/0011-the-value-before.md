@@ -1,6 +1,6 @@
 # RFC 0011: What a decision was based on
 
-Status: proposed
+Status: accepted
 
 ## Problem
 

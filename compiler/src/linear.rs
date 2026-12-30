@@ -11,6 +11,8 @@ pub enum Var {
     Now(usize),
     /// A quantity after the action.
     Next(usize),
+    /// A quantity one tick earlier, in an invariant.
+    Last(usize),
     /// A parameter of the action.
     Param(usize),
     /// What the environment adds to a sensed quantity during one tick.

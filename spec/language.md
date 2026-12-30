@@ -152,6 +152,7 @@ A symbol is a pattern that has proved itself in practice. It works like a `perce
 invariant safe {
   assert distance(self, human) >= 0.8m
   assert grip.force <= 5N when object.wear > 50%
+  assert grip.force - last grip.force <= 1N
 }
 
 goal keep_company {
@@ -160,6 +161,20 @@ goal keep_company {
 ```
 
 Invariants are proved. Goals are not: the runtime measures how far the agent is from meeting them, which is what learning uses.
+
+In an invariant, `last x` is the value that `x` had one tick earlier, when the action was chosen that led to this moment. With it an invariant can limit how fast something changes, or say what a decision was based on:
+
+```muni
+invariant switch {
+  assert torque <= 0Nm when last switch.on <= 0
+}
+```
+
+The switch can go off right after a decision, so "no torque while it is off" cannot be promised. That no torque was *decided* while it was off can be.
+
+- `last` works for every `sense` and `var`, in the invariants of agents, parts and teams. `requires`, rules and goals cannot use it.
+- At the start, `last x` is `x`. It goes back one tick and not further.
+- `last` is not a reserved word. In front of another name in an invariant it has this meaning, and everywhere else it can be a name.
 
 ## Parts
 

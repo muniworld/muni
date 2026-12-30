@@ -243,3 +243,22 @@ fn a_part_can_limit_one_direction() {
         assert_eq!(check(&src(drift)).is_proved(), good, "{drift}: {:?}", check(&src(drift)).diagnostics);
     }
 }
+
+#[test]
+fn a_part_can_look_back() {
+    let src = |claim: &str| {
+        format!(
+            "part smooth(what: name, step: force = 2N) {{
+               var what.push: force in 0N..10N = 0N
+               action more(by: force in 0N..step) requires what.push <= 10N - step {{ what.push += by }}
+               reflex rest {{ what.push = 0N }} fallback rest
+               invariant even {{ assert {claim} }}
+             }}
+             agent A {{ state: observed.seeing intent: aligned.careful use smooth(what = arm) }}"
+        )
+    };
+    accepts(&src("what.push - last what.push <= step"));
+    rejects(&src("what.push - last what.push <= step / 2"), "cannot prove that `arm.push - last arm.push <= ");
+    // A parameter is a number, also if something in the agent has the same name.
+    rejects(&src("what.push <= last step"), "`2N` never changes, so it has no earlier value");
+}

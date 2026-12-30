@@ -410,3 +410,85 @@ fn an_agent_can_get_stuck_in_a_fallback_with_an_order() {
     // It is enough that one of them brings it back.
     assert_eq!(messages(&src("fuel = 1")), "");
 }
+
+/// A machine that pushes only while its switch is on.
+fn pusher(more: &str, invariant: &str) -> String {
+    let agent = tiny(&format!(
+        "sense switch.on: ratio in 0..1
+         var torque: torque in 0Nm..20Nm = 0Nm
+         reflex off {{ torque = 0Nm }} action more requires {more} {{ torque += 2Nm }}
+         invariant i {{ assert {invariant} }}"
+    ))
+    .replace("reflex stop {} fallback stop", "fallback off");
+    format!("const LEAST = 2Nm\n{agent}")
+}
+
+#[test]
+fn an_invariant_can_look_back_one_tick() {
+    let asks = "torque <= 10Nm and switch.on >= 1";
+    for good in [
+        "torque <= 0Nm when last switch.on <= 0",
+        "torque - last torque <= 2Nm",
+        "torque <= last torque + LEAST",
+        "torque <= last torque when last torque > 10Nm",
+        "torque <= 0Nm when last switch.on < 1 and last torque >= 0Nm",
+    ] {
+        let src = pusher(asks, good);
+        assert!(check(&src).is_proved() && messages(&src).is_empty(), "{good}: {}", messages(&src));
+    }
+    for (more, bad, why) in [
+        // The action does not ask for the switch, or the invariant asks for its value now.
+        ("torque <= 10Nm", "torque <= 0Nm when last switch.on <= 0", "torque = 5Nm, torque becomes 7Nm"),
+        (asks, "torque <= 0Nm when switch.on <= 0", "holds after `more`"),
+        (asks, "torque - last torque <= 1.9Nm", "holds after `more`"),
+        (asks, "last torque - torque <= 9Nm", "holds after `off`"),
+        // At the start, nothing is different from before.
+        (asks, "torque > last torque", "holds when the agent starts"),
+        (asks, "last torque >= 1Nm", "holds when the agent starts"),
+    ] {
+        let text = messages(&pusher(more, bad));
+        assert!(text.contains("cannot prove") && text.contains(why), "{bad}: {text}");
+    }
+}
+
+/// What was true one tick earlier must not be taken for something that is true now.
+#[test]
+fn looking_back_proves_nothing_about_now() {
+    let src = pusher("torque <= 10Nm", "torque <= 12Nm assert torque <= 5Nm when last torque >= 0Nm");
+    assert!(messages(&src).contains("cannot prove that `torque <= 5Nm` holds after `more`"), "{}", messages(&src));
+    // The switch can go off right after a push, so a push can be there while it is off.
+    let src = pusher("torque <= 10Nm and switch.on >= 1", "torque <= 0Nm when last switch.on <= 0 assert seen <= 0Nm")
+        .replace("reflex off", "var seen: torque in 0Nm..20Nm = 0Nm action look requires switch.on <= 0 { seen = torque torque = 0Nm } reflex off");
+    assert!(messages(&src).contains("cannot prove that `seen <= 0Nm` holds after `look`"), "{}", messages(&src));
+}
+
+#[test]
+fn mistakes_with_last_are_explained() {
+    let asks = "torque <= 10Nm";
+    for (more, invariant, expected) in [
+        (asks, "torque - last last torque <= 2Nm", "`last` goes back one tick"),
+        ("last torque <= 10Nm", "torque <= 20Nm", "only be used in an `invariant`"),
+        (asks, "torque <= last LEAST", "`LEAST` never changes, so it has no earlier value"),
+        (asks, "torque <= last torqe", "did you mean `torque`?"),
+        (asks, "torque <= last switch.on", "expected torque"),
+        (asks, "torque <= 1Nm when last switch.on > 2", "never has to hold"),
+        (asks, "last switch.on <= 1", "is assumed here and not proved"),
+    ] {
+        let text = messages(&pusher(more, invariant));
+        assert!(text.contains(expected), "{more}, {invariant}: {text}");
+    }
+}
+
+/// `last` was free before it had a meaning, and programs may use it.
+#[test]
+fn last_is_still_a_name() {
+    let base = pusher("torque <= 10Nm and torque <= last", "torque <= last when torque <= last assert torque - last <= last");
+    let constant = format!("const last = 20Nm\n{base}");
+    assert!(check(&constant).is_proved(), "{}", messages(&constant));
+    // The next line starts with a word that is not reserved.
+    let line = constant.replace("var torque:", "start when switch.on * 20Nm <= last\n tick: 100ms\n var torque:");
+    assert!(check(&line).is_proved(), "{}", messages(&line));
+    let sensor = base.replace("sense switch.on", "sense last: torque in 0Nm..20Nm drift 0Nm\n sense switch.on");
+    let sensor = sensor.replace("torque <= last when torque <= last assert torque - last <= last", "last <= last last assert torque <= 20Nm");
+    assert!(check(&sensor).is_proved(), "{}", messages(&sensor));
+}

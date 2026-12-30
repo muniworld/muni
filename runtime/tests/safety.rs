@@ -203,6 +203,67 @@ fn drift_in_one_direction_is_safe() {
     assert!(one_way > 100 && two_way > 100 && rejected > 1000, "unbalanced: {one_way} {two_way} {rejected}");
 }
 
+/// Random programs whose invariants speak about one tick earlier. The invariants are
+/// checked here again, on the recorded numbers and without the code of the runtime.
+#[test]
+fn invariants_about_one_tick_earlier_are_safe() {
+    let mut rng = Hostile(11);
+    let (mut accepted, mut rejected) = ([0; 4], 0);
+    for round in 0..4000 {
+        let mut n = |lo: u64, hi: u64| (lo + rng.next() % (hi - lo + 1)) as i64;
+        let (drift, up, down, limit) = (n(0, 5), n(0, 9), n(0, 9), n(8, 24));
+        let kind = (round % 4) as usize;
+        let claim = [
+            format!("y - last y <= {up}"),
+            format!("last y - y <= {down} when last x <= {limit}"),
+            format!("y <= last y when last x >= {limit}"),
+            format!("x + y >= last x - {down} when y > last y"),
+        ][kind].clone();
+        let (more, less, ease, most) = (n(0, 9), n(0, 9), n(0, 9), n(8, 40));
+        let src = format!(
+            "agent R {{
+               state: observed.steady intent: aligned.careful
+               sense x: ratio in 0..40 drift {drift}
+               var y: ratio in 0..20 = {}
+               reflex rest {{ y = {} }}
+               reflex ease requires y >= {ease} and x >= {} {{ y -= {ease} }}
+               action more requires y <= {} and x <= {most} {{ y += {more} x -= {} }}
+               action less(by: ratio in 0..{less}) requires y >= {less} and x <= {} {{ y -= by }}
+               fallback ease else rest
+               perceive all {{ when x >= {} {{ intend more }} when y >= {} {{ intend less }} }}
+               invariant steady {{ assert {claim} }}
+             }}",
+            n(0, 20), ["y", "0", "y * 0.5"][n(0, 2) as usize], n(0, 30), n(5, 20), n(0, 6), n(8, 40), n(0, 20), n(0, 15),
+        );
+        let report = check(&src);
+        assert!(report.program.is_some(), "the template is broken: {:?}\n{src}", report.diagnostics);
+        if !report.is_proved() {
+            rejected += 1;
+            continue;
+        }
+        accepted[kind] += 1;
+        for mode in 0..4 {
+            let mut world = AsDeclared { x: 20, up: Some(drift), down: Some(drift), rng: Hostile(mode + 3), mode };
+            let mut ex = Executor::start(&report, None, &mut world).unwrap();
+            let records: Vec<_> = (0..60).map(|_| ex.step(&mut world, &mut Hostile(5)).unwrap()).collect();
+            assert_safe(&records, &src);
+            for pair in records.windows(2) {
+                let (was, now) = (&pair[0].values, &pair[1].values);
+                let ([x0, y0], [x1, y1]) = ([was["x"], was["y"]], [now["x"], now["y"]]);
+                let (up, down, limit, e) = (up as f64, down as f64, limit as f64, 1e-6);
+                let kept = match kind {
+                    0 => y1 - y0 <= up + e,
+                    1 => y0 - y1 <= down + e || x0 > limit,
+                    2 => y1 <= y0 + e || x0 < limit,
+                    _ => x1 + y1 >= x0 - down - e || y1 <= y0 + e,
+                };
+                assert!(kept, "{claim}: {was:?} {now:?}\n{src}");
+            }
+        }
+    }
+    assert!(accepted.iter().all(|a| *a > 30) && rejected > 1000, "unbalanced: {accepted:?} {rejected}");
+}
+
 /// Who leaves is no reason for an alarm, and who jumps closer is.
 #[test]
 fn only_a_limited_direction_is_reported() {

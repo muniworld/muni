@@ -1,5 +1,5 @@
 use muni_compiler::linear::{Lin, Var};
-use muni_compiler::model::{Action, Agent, Condition, Intend, Kind, Rule, RuleTrigger};
+use muni_compiler::model::{Action, Agent, Assert, Condition, Intend, Kind, Rule, RuleTrigger};
 use muni_compiler::{Domain, IntentState, Rat, Report};
 use muni_interfaces::{
     CandidateRecord, Command, CueQuery, CueRecord, IntuitionLayer, TickRecord, Verdict, World,
@@ -43,6 +43,8 @@ impl std::error::Error for Halt {}
 pub struct Executor<'a> {
     agent: &'a Agent,
     values: Vec<Rat>,
+    /// What the last action was decided on.
+    last: Vec<Rat>,
     /// The readings that the assumptions allow next, for sensed quantities.
     allowed: Vec<Option<(Rat, Rat)>>,
     /// Sensed quantities whose last reading was missing or outside of its range.
@@ -85,7 +87,7 @@ impl<'a> Executor<'a> {
             return Err(StartError::NotReady(c.text.clone()));
         }
         let n = agent.quantities.len();
-        Ok(Executor { agent, values, allowed: vec![None; n], unknown: vec![false; n], tick: 0 })
+        Ok(Executor { agent, last: values.clone(), values, allowed: vec![None; n], unknown: vec![false; n], tick: 0 })
     }
 
     pub fn agent(&self) -> &Agent {
@@ -107,7 +109,7 @@ impl<'a> Executor<'a> {
     pub fn step(&mut self, world: &mut dyn World, intuition: &mut dyn IntuitionLayer) -> Result<TickRecord, Halt> {
         let mut record = self.begin(world);
         let covered = record.breaches.is_empty() && record.invariants_hold;
-        shorten(self.agent, &mut self.values);
+        shorten(self.agent, &self.last, &mut self.values);
         self.finish(world, intuition, &mut record, covered)?;
         Ok(record)
     }
@@ -123,7 +125,7 @@ impl<'a> Executor<'a> {
         record.values =
             agent.quantities.iter().zip(values).map(|(q, v)| (q.name.clone(), v.to_f64())).collect();
         record.invariants_hold =
-            agent.asserts.iter().all(|a| holds(&a.claim, values, &[]) || !a.when.iter().all(|w| holds(w, values, &[])));
+            agent.asserts.iter().all(|a| kept(a, &self.last, values));
         record.goal_gap = goal_gap(agent, values);
         record
     }
@@ -273,6 +275,7 @@ impl<'a> Executor<'a> {
     /// Updates the agent's variables and works out what the world should do.
     fn apply(&mut self, action: &Action, args: &[Rat]) -> Option<Command> {
         let before = self.values.clone();
+        self.last.clone_from(&before);
         let mut expected = vec![];
         for (i, q) in self.agent.quantities.iter().enumerate() {
             let effect = action.effects.iter().find(|e| e.target == i);
@@ -331,8 +334,8 @@ fn eval(e: &Lin, values: &[Rat], args: &[Rat]) -> Option<Rat> {
     e.eval(|v| match v {
         Var::Now(i) => values[i],
         Var::Param(i) => args[i],
-        // The type checker never puts these in a program.
-        Var::Next(_) | Var::Drift(_) => Rat::ZERO,
+        // `kept` replaces the values before, and the others are never in a program.
+        Var::Next(_) | Var::Last(_) | Var::Drift(_) => Rat::ZERO,
     })
 }
 
@@ -344,6 +347,15 @@ pub(crate) fn holds(c: &Condition, values: &[Rat], args: &[Rat]) -> bool {
         Rel::Gt => v.is_pos(),
         Rel::Eq => v.is_zero(),
     })
+}
+
+/// Whether an invariant is true, given the values one tick earlier.
+pub(crate) fn kept(a: &Assert, last: &[Rat], values: &[Rat]) -> bool {
+    // An earlier value has its own place behind the others.
+    let both: Vec<Rat> = values.iter().chain(last).copied().collect();
+    let place = |v| if let Var::Last(i) = v { Var::Now(values.len() + i) } else { v };
+    let holds = |c: &Condition| holds(&Condition { atom: c.atom.rename(place), ..c.clone() }, &both, &[]);
+    holds(&a.claim) || !a.when.iter().all(holds)
 }
 
 pub(crate) fn within(v: Rat, (lo, hi): (Rat, Rat)) -> bool {
@@ -370,14 +382,14 @@ const LONG: i128 = 1_000_000_000_000;
 /// and every invariant that was true is still true. The proof goes from any state in
 /// which the invariants hold to the next one, so it does not matter that this is not
 /// quite the state that the last action left behind.
-pub(crate) fn shorten(agent: &Agent, values: &mut [Rat]) {
+pub(crate) fn shorten(agent: &Agent, last: &[Rat], values: &mut [Rat]) {
     let long = |v: Rat| v.denom() > LONG;
     if !values.iter().any(|v| long(*v)) {
         return;
     }
     let truths = |values: &[Rat]| -> Vec<bool> {
         let ranges = agent.quantities.iter().zip(values).map(|(q, v)| q.range.is_none_or(|r| within(*v, r)));
-        let claims = agent.asserts.iter().map(|a| !a.when.iter().all(|w| holds(w, values, &[])) || holds(&a.claim, values, &[]));
+        let claims = agent.asserts.iter().map(|a| kept(a, last, values));
         ranges.chain(claims).collect()
     };
     let before = truths(values);
