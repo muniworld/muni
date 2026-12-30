@@ -17,14 +17,23 @@ pub enum Expr {
     Ref(Name),
     /// `last x`, the value one tick earlier. In a part, `x` can turn out to be a number.
     Last(Box<Expr>, Span),
+    /// `size(a at 0deg + b at 120deg)`, how strong waves are together.
+    Size(Vec<Wave>, Span),
     Neg(Box<Expr>, Span),
     Bin(Box<Expr>, char, Box<Expr>),
+}
+
+/// `strength at from..to`. Without `at`, the phase is not known.
+#[derive(Clone, Debug)]
+pub struct Wave {
+    pub strength: Expr,
+    pub at: Option<(Expr, Option<Expr>)>,
 }
 
 impl Expr {
     pub fn span(&self) -> Span {
         match self {
-            Expr::Number(_, _, s) | Expr::Neg(_, s) | Expr::Last(_, s) => *s,
+            Expr::Number(_, _, s) | Expr::Neg(_, s) | Expr::Last(_, s) | Expr::Size(_, s) => *s,
             Expr::Ref(n) => n.span,
             Expr::Bin(a, _, b) => a.span().to(b.span()),
         }
@@ -40,6 +49,18 @@ impl fmt::Display for Expr {
             Expr::Number(v, d, _) => f.write_str(&d.show(*v)),
             Expr::Ref(n) => f.write_str(&n.text),
             Expr::Last(e, _) => write!(f, "last {e}"),
+            Expr::Size(waves, _) => {
+                f.write_str("size(")?;
+                for (i, w) in waves.iter().enumerate() {
+                    write!(f, "{}{}", if i > 0 { " + " } else { "" }, group(&w.strength, is_sum(&w.strength)))?;
+                    match &w.at {
+                        None => {}
+                        Some((at, None)) => write!(f, " at {at}")?,
+                        Some((from, Some(to))) => write!(f, " at {from}..{to}")?,
+                    }
+                }
+                f.write_str(")")
+            }
             Expr::Neg(e, _) => write!(f, "-{}", group(e, is_bin(e))),
             Expr::Bin(a, op @ ('+' | '-'), b) => write!(f, "{a} {op} {}", group(b, is_sum(b))),
             Expr::Bin(a, op, b) => write!(f, "{} {op} {}", group(a, is_sum(a)), group(b, is_bin(b))),

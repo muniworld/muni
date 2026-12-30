@@ -8,6 +8,7 @@ use crate::parts;
 use crate::rational::Rat;
 use crate::team::{self, Team};
 use crate::units::{self, Dim, RATIO};
+use crate::waves::{self, Phase, Piece, Wave};
 use std::collections::{BTreeMap, HashSet};
 
 /// Each way in which several `fallback` lines can run together is proved on its own.
@@ -175,6 +176,8 @@ pub struct Assert {
     pub invariant: String,
     pub claim: Condition,
     pub when: Vec<Condition>,
+    /// Set if this is one of the claims about a `size`.
+    pub piece: Option<Box<Piece>>,
 }
 
 #[derive(Clone, Debug)]
@@ -191,9 +194,13 @@ struct Typed {
 
 pub(crate) type R<T> = Result<T, Diagnostic>;
 
-pub fn resolve(src: &str, file: &ast::File) -> Result<Program, Vec<Diagnostic>> {
+/// How `size` is split: how wide the sectors of a changing phase are, how far apart the
+/// directions are then, and how far apart they are if all phases are known. In degrees.
+pub(crate) const FINENESS: [(i64, i64, i64); 4] = [(30, 30, 20), (10, 15, 10), (5, 10, 5), (2, 5, 2)];
+
+pub fn resolve(src: &str, file: &ast::File, fineness: usize) -> Result<Program, Vec<Diagnostic>> {
     let mut errors = vec![];
-    let mut cx = Cx { src, consts: BTreeMap::new(), quantities: vec![], params: vec![], aliases: BTreeMap::new() };
+    let mut cx = Cx { src, consts: BTreeMap::new(), quantities: vec![], params: vec![], aliases: BTreeMap::new(), fineness };
     for c in &file.consts {
         if let Err(e) = cx.add_const(c) {
             errors.push(e);
@@ -210,7 +217,7 @@ pub fn resolve(src: &str, file: &ast::File) -> Result<Program, Vec<Diagnostic>> 
             errors.push(duplicate(&a.name));
         }
         // `tick` belongs to one agent, so each starts from the file's constants.
-        let mut local = Cx { src, consts: cx.consts.clone(), quantities: vec![], params: vec![], aliases: BTreeMap::new() };
+        let mut local = Cx { src, consts: cx.consts.clone(), quantities: vec![], params: vec![], aliases: BTreeMap::new(), fineness };
         let mut found = vec![];
         match local.agent(a, &file.parts, &mut found) {
             Ok(agent) => agents.push(agent),
@@ -225,7 +232,7 @@ pub fn resolve(src: &str, file: &ast::File) -> Result<Program, Vec<Diagnostic>> 
             if agents.iter().any(|a| a.name == t.name.text) || teams.iter().any(|o| o.name == t.name.text) {
                 errors.push(duplicate(&t.name));
             }
-            match team::resolve(src, t, &agents, &cx.consts) {
+            match team::resolve(src, t, &agents, &cx.consts, fineness) {
                 Ok(team) => teams.push(team),
                 Err(e) => errors.push(e),
             }
@@ -245,6 +252,8 @@ pub(crate) struct Cx<'a> {
     pub params: Vec<Param>,
     /// Other names of quantities.
     pub aliases: BTreeMap<String, String>,
+    /// An index into `FINENESS`.
+    pub fineness: usize,
 }
 
 pub(crate) fn overflow(span: Span) -> Diagnostic {
@@ -315,6 +324,10 @@ impl Cx<'_> {
                     return Err(Diagnostic::error(span, format!("`{e}` never changes, so it has no earlier value")));
                 };
                 Typed { lin: Lin::var(Var::Last(i)), dim: t.dim }
+            }
+            ast::Expr::Size(..) => {
+                return Err(Diagnostic::error(span, "`size` has to stand alone")
+                    .help("write it as in `assert size(a at 0deg + b at 120deg) <= 10A`"));
             }
             ast::Expr::Neg(e, _) => {
                 let t = self.expr(e)?;
@@ -407,6 +420,192 @@ impl Cx<'_> {
     }
     pub fn conditions(&self, cs: &[ast::Compare]) -> R<Vec<Condition>> {
         cs.iter().map(|c| self.condition(c)).collect()
+    }
+
+    /// An `assert`, which is several claims if it is about a `size`.
+    pub fn asserted(&self, invariant: &str, a: &ast::Assert) -> R<Vec<Assert>> {
+        let when = self.conditions(&a.when)?;
+        let one = |claim, when, piece| Assert { invariant: invariant.to_string(), claim, when, piece };
+        let ast::Expr::Size(waves, span) = &a.claim.left else {
+            return Ok(vec![one(self.condition(&a.claim)?, when, None)]);
+        };
+        let rel = match a.claim.op {
+            RelOp::Le => Rel::Ge,
+            RelOp::Lt => Rel::Gt,
+            _ => {
+                return Err(Diagnostic::error(a.claim.span(), "only an upper limit can be proved for a `size`")
+                    .help("write it as in `assert size(a at 0deg + b at 120deg) <= 10A`"));
+            }
+        };
+        let limit = self.expr(&a.claim.right)?;
+        let mut found: Vec<Wave> = vec![];
+        for w in waves {
+            let strength = self.expr(&w.strength)?;
+            expect_dim(strength.dim, limit.dim, w.strength.span())?;
+            let lowest = self.bounds(&strength.lin).ok_or_else(|| {
+                Diagnostic::error(w.strength.span(), "how strong this wave is needs a range").help("write it as in `var x: current in 0A..16A = 0A`")
+            })?;
+            if lowest.0.is_neg() {
+                return Err(Diagnostic::error(w.strength.span(), "the strength of a wave cannot be negative")
+                    .help("give it a range from 0. An opposite wave is one at 180deg"));
+            }
+            let phase = match &w.at {
+                None => None,
+                Some((from, to)) => {
+                    let angle = units::type_named("angle").unwrap_or(RATIO);
+                    let at = self.expr(from)?;
+                    expect_dim(at.dim, angle, from.span())?;
+                    let width = match to {
+                        None => Rat::ZERO,
+                        Some(to) => {
+                            let to = self.expr(to)?;
+                            expect_dim(to.dim, angle, w.strength.span())?;
+                            let width = to.lin.sub(&at.lin).filter(Lin::is_constant).map(|l| l.constant);
+                            width.filter(|w| !w.is_neg()).ok_or_else(|| {
+                                Diagnostic::error(from.span(), "this range of phases is empty, or its width changes")
+                                    .help("write it as in `at 110deg..130deg`")
+                            })?
+                        }
+                    };
+                    Some(Phase { at: at.lin, lo: Rat::ZERO, hi: width })
+                }
+            };
+            found.push(Wave { strength: strength.lin, phase });
+        }
+        let text = a.claim.text.clone().unwrap_or_else(|| self.src[a.claim.span().start..a.claim.span().end].to_string());
+        let pieces = self.pieces(found, &limit.lin, *span)?;
+        Ok((pieces.into_iter())
+            .map(|(expr, mut sector, piece)| {
+                sector.extend(when.iter().cloned());
+                one(Condition { atom: Atom::new(expr, rel), text: text.clone(), span: a.claim.span() }, sector, Some(Box::new(piece)))
+            })
+            .collect())
+    }
+
+    /// The smallest and largest value of an expression, as far as the ranges say.
+    fn bounds(&self, e: &Lin) -> Option<(Rat, Rat)> {
+        e.terms.iter().try_fold((e.constant, e.constant), |(lo, hi), (v, k)| {
+            let (Var::Now(i) | Var::Last(i)) = v else { return None };
+            let (a, b) = self.quantities[*i].range?;
+            let (a, b) = if k.is_neg() { (b, a) } else { (a, b) };
+            Some((lo.add(k.mul(a)?)?, hi.add(k.mul(b)?)?))
+        })
+    }
+
+    /// Splits a `size` into claims that are each linear: an expression that must not be
+    /// negative, and the conditions under which it is about the current phase.
+    fn pieces(&self, waves: Vec<Wave>, limit: &Lin, span: Span) -> R<Vec<(Lin, Vec<Condition>, Piece)>> {
+        let too_large = || overflow(span);
+        // Only differences count. So one phase that changes can be the reference for the others.
+        let changing = |p: &Phase, by: &Lin| p.at.sub(by).map(|mut l| {
+            l.constant = Rat::ZERO;
+            l
+        });
+        let known: Vec<&Phase> = waves.iter().filter_map(|w| w.phase.as_ref()).collect();
+        let mut best: Option<(Lin, Vec<Lin>)> = None;
+        for reference in known.iter().map(|p| p.at.clone()) {
+            let mut moving: Vec<Lin> = vec![];
+            for p in &known {
+                let l = changing(p, &reference).ok_or_else(too_large)?;
+                if !l.is_constant() && !moving.contains(&l) {
+                    moving.push(l);
+                }
+            }
+            if best.as_ref().is_none_or(|b| moving.len() < b.1.len()) {
+                best = Some((reference, moving));
+            }
+        }
+        let (reference, moving) = best.unwrap_or_default();
+        if moving.len() > 1 {
+            return Err(Diagnostic::error(span, "more than two of these phases change independently of each other")
+                .help("write one `size` for each two waves, or give some of them a range such as `at 110deg..130deg`"));
+        }
+        let moving = moving.into_iter().next();
+        let (width, near, still) = FINENESS[self.fineness];
+        let apart = Rat::int(if moving.is_some() { near } else { still });
+        // The sectors of the phase that changes. There is one if none does.
+        let mut sectors = vec![(Rat::ZERO, Rat::ZERO)];
+        if let Some(m) = &moving {
+            let (lo, hi) = self.bounds(m).ok_or_else(|| Diagnostic::error(span, "a phase that changes needs a range"))?;
+            sectors.clear();
+            let mut from = lo;
+            loop {
+                let to = from.add(Rat::int(width)).ok_or_else(too_large)?;
+                let last = to.checked_cmp(hi).ok_or_else(too_large)?.is_ge();
+                sectors.push((from, if last { hi } else { to }));
+                if last {
+                    break;
+                }
+                if sectors.len() > 2000 {
+                    return Err(Diagnostic::error(span, "this phase has too large a range").help("one turn is 360deg"));
+                }
+                from = to;
+            }
+        }
+        let mut out = vec![];
+        for (sector, (from, to)) in sectors.iter().enumerate() {
+            let mut when = vec![];
+            if let Some(m) = &moving {
+                for atom in [Atom::ge(m, &Lin::constant(*from)), Atom::ge(&Lin::constant(*to), m)] {
+                    when.push(Condition { atom: atom.ok_or_else(too_large)?, text: String::new(), span });
+                }
+            }
+            let claims = self.directed(&waves, limit, &reference, moving.as_ref(), (*from, *to), apart).ok_or_else(too_large)?;
+            for (toward, expr) in claims {
+                let piece = Piece {
+                    origin: span.start,
+                    sector,
+                    toward,
+                    apart,
+                    waves: waves.clone(),
+                    limit: limit.clone(),
+                    can_refine: self.fineness + 1 < FINENESS.len(),
+                };
+                out.push((expr, when.clone(), piece));
+            }
+        }
+        Ok(out)
+    }
+
+    /// The claims for one sector, each with its direction.
+    fn directed(
+        &self,
+        waves: &[Wave],
+        limit: &Lin,
+        reference: &Lin,
+        moving: Option<&Lin>,
+        (from, to): (Rat, Rat),
+        apart: Rat,
+    ) -> Option<Vec<(Rat, Lin)>> {
+        let mut phases = vec![];
+        for w in waves {
+            let Some(p) = &w.phase else {
+                phases.push(None);
+                continue;
+            };
+            let mut at = p.at.sub(reference)?;
+            let moves = moving.is_some() && !at.is_constant();
+            if moves {
+                at = at.sub(moving?)?;
+            }
+            let (lo, hi) = (at.constant.add(p.lo)?, at.constant.add(p.hi)?);
+            phases.push(Some(if moves { (lo.add(from)?, hi.add(to)?) } else { (lo, hi) }));
+        }
+        let known: Vec<(Rat, Rat)> = phases.iter().copied().flatten().collect();
+        let (directions, half) = waves::directions(waves::reach(&known)?, apart)?;
+        let mut out = vec![];
+        for u in directions {
+            let mut sum = limit.scale(waves::least(half)?)?;
+            for (w, phase) in waves.iter().zip(&phases) {
+                let share = match phase {
+                    None => Rat::ONE,
+                    Some((lo, hi)) => waves::most(lo.sub(u)?, hi.sub(u)?)?,
+                };
+                sum = sum.add_scaled(share.neg(), &w.strength)?;
+            }
+            out.push((u, sum));
+        }
+        Some(out)
     }
 
     fn agent(&mut self, a: &ast::Agent, parts: &[ast::Part], errors: &mut Vec<Diagnostic>) -> R<Agent> {
@@ -653,18 +852,14 @@ impl Cx<'_> {
             }
             Item::Invariant { name, asserts } => {
                 for x in asserts {
-                    out.asserts.push(Assert {
-                        invariant: name.text.clone(),
-                        claim: self.condition(&x.claim)?,
-                        when: self.conditions(&x.when)?,
-                    });
+                    out.asserts.extend(self.asserted(&name.text, x)?);
                 }
             }
             Item::Relation { name, assumes } => {
                 for x in assumes {
                     let (claim, when) = (self.condition(&x.claim)?, self.conditions(&x.when)?);
                     self.only_sensed(when.iter().chain([&claim]), "a `relation` is about sensed quantities")?;
-                    out.relations.push(Assert { invariant: name.text.clone(), claim, when });
+                    out.relations.push(Assert { invariant: name.text.clone(), claim, when, piece: None });
                 }
             }
             Item::Goal { name, prefers } => {

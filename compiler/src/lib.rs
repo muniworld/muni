@@ -31,6 +31,7 @@ pub mod proof;
 pub mod rational;
 pub mod team;
 pub mod units;
+pub mod waves;
 
 pub use diag::{Diagnostic, Severity, Span};
 pub use intent::{Domain, IntentState, Manner};
@@ -63,7 +64,19 @@ pub fn check(src: &str) -> Report {
         Ok(f) => f,
         Err(e) => return Report { program: None, proofs: vec![], diagnostics: vec![e] },
     };
-    match model::resolve(src, &file) {
+    // Waves are proved with a few pieces if that is enough, and with more if not.
+    let mut report = check_with(src, &file, 0);
+    for fineness in 1..model::FINENESS.len() {
+        if !report.diagnostics.iter().any(|d| d.too_coarse) {
+            break;
+        }
+        report = check_with(src, &file, fineness);
+    }
+    report
+}
+
+fn check_with(src: &str, file: &ast::File, fineness: usize) -> Report {
+    match model::resolve(src, file, fineness) {
         Err(diagnostics) => Report { program: None, proofs: vec![], diagnostics },
         Ok(program) => {
             let mut diagnostics = vec![];

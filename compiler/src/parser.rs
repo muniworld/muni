@@ -270,10 +270,59 @@ impl Parser {
             let span = start.to(name.span);
             return Ok(Expr::Last(Box::new(Expr::Ref(name)), span));
         }
+        if self.in_assert && self.at_waves() {
+            return self.waves();
+        }
         if matches!(self.peek(), Tok::Ident(_)) {
             return Ok(Expr::Ref(self.quantity()?));
         }
         Err(self.unexpected("a value"))
+    }
+
+    /// `size(a, b)` is a name like `distance(self, human)`. Anything else in the
+    /// parentheses was an error before `size` had a meaning.
+    fn at_waves(&self) -> bool {
+        if !self.at_word("size") || !matches!(self.toks.get(self.pos + 1), Some((Tok::Sym("("), _))) {
+            return false;
+        }
+        let mut was_name = false;
+        for (t, _) in &self.toks[self.pos + 2..] {
+            match t {
+                Tok::Sym(")") => return false,
+                Tok::Sym("." | ",") => was_name = false,
+                Tok::Ident(_) if !was_name => was_name = true,
+                _ => return true,
+            }
+        }
+        false
+    }
+    fn waves(&mut self) -> R<Expr> {
+        let start = self.bump().1;
+        self.expect("(")?;
+        let mut waves = vec![];
+        loop {
+            let strength = self.term()?;
+            let at = if self.eat_word("at") {
+                let from = self.expr_until_wave()?;
+                let to = if self.eat("..") { Some(self.expr_until_wave()?) } else { None };
+                Some((from, to))
+            } else {
+                None
+            };
+            waves.push(Wave { strength, at });
+            if waves.len() > MAX_CHAIN {
+                return Err(Diagnostic::error(self.span(), "this expression is too long"));
+            }
+            if !self.eat("+") {
+                break;
+            }
+        }
+        let end = self.expect(")")?;
+        Ok(Expr::Size(waves, start.to(end)))
+    }
+    /// A phase. After a `+` comes the next wave, so a sum needs parentheses.
+    fn expr_until_wave(&mut self) -> R<Expr> {
+        self.term()
     }
 
     fn compare(&mut self) -> R<Compare> {

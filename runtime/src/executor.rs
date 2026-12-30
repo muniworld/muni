@@ -353,7 +353,7 @@ fn eval(e: &Lin, values: &[Rat], args: &[Rat]) -> Option<Rat> {
     e.eval(|v| match v {
         Var::Now(i) => values[i],
         Var::Param(i) => args[i],
-        // `kept` replaces the values before, and the others are never in a program.
+        // Only invariants look back, and `kept` takes care of them.
         Var::Next(_) | Var::Last(_) | Var::Drift(_) => Rat::ZERO,
     })
 }
@@ -383,11 +383,15 @@ pub(crate) fn tighter(a: Option<Rat>, b: Option<Rat>) -> Option<Option<Rat>> {
 
 /// Whether an invariant is true, given the values one tick earlier.
 pub(crate) fn kept(a: &Assert, last: &[Rat], values: &[Rat]) -> bool {
-    // An earlier value has its own place behind the others.
-    let both: Vec<Rat> = values.iter().chain(last).copied().collect();
-    let place = |v| if let Var::Last(i) = v { Var::Now(values.len() + i) } else { v };
-    let holds = |c: &Condition| holds(&Condition { atom: c.atom.rename(place), ..c.clone() }, &both, &[]);
-    holds(&a.claim) || !a.when.iter().all(holds)
+    let value = |v| match v {
+        Var::Now(i) => values[i],
+        Var::Last(i) => last[i],
+        // The others are never in an invariant.
+        Var::Next(_) | Var::Param(_) | Var::Drift(_) => Rat::ZERO,
+    };
+    let holds = |c: &Condition| c.atom.holds(value).unwrap_or(false);
+    // Most pieces of a `size` are about another phase, so ask for that first.
+    !a.when.iter().all(holds) || holds(&a.claim)
 }
 
 pub(crate) fn within(v: Rat, (lo, hi): (Rat, Rat)) -> bool {

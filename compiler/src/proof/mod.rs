@@ -16,6 +16,7 @@ use crate::diag::{Diagnostic, Severity, Span};
 use crate::linear::{Atom, Lin, Var};
 use crate::model::{Action, Agent, Assert, Condition, Drift, Kind, Limit, Turn};
 use crate::rational::Rat;
+use crate::waves::Piece;
 use kernel::{Certificate, Problem, Split};
 use prover::Outcome;
 use std::collections::{BTreeMap, BTreeSet};
@@ -37,6 +38,8 @@ struct Claim<'a> {
     action: Option<&'a Action>,
     /// What to do if it cannot be proved, if there is something better to say.
     help: Option<String>,
+    /// Set if it is one of the claims about a `size`.
+    piece: Option<&'a Piece>,
 }
 
 /// Returns the proofs that succeeded, and adds a message for each that failed.
@@ -67,12 +70,16 @@ fn prove_all(agent: &Agent, diags: &mut Vec<Diagnostic>, proofs: &mut Vec<Proof>
         }));
         return Some(());
     }
-    for a in &agent.asserts {
-        let claim = Claim { text: &a.claim.text, span: a.claim.span, action: None, help: None };
+    let mut told = Told::default();
+    for a in agent.asserts.iter() {
+        if told.skips(a, diags) {
+            continue;
+        }
+        let claim = Claim { text: &a.claim.text, span: a.claim.span, action: None, help: None, piece: a.piece.as_deref() };
         goal(agent, &start, &a.claim.atom, &a.when, at_start, claim, diags, proofs)?;
     }
     for (_, text, span, atom) in var_ranges(agent, Var::Now)? {
-        goal(agent, &start, &atom, &[], |v| v, Claim { text: &text, span, action: None, help: None }, diags, proofs)?;
+        goal(agent, &start, &atom, &[], |v| v, Claim { text: &text, span, action: None, help: None, piece: None }, diags, proofs)?;
     }
 
     for line in &agent.fallback.lines {
@@ -95,16 +102,21 @@ fn prove_all(agent: &Agent, diags: &mut Vec<Diagnostic>, proofs: &mut Vec<Proof>
             );
         }
         relations_stay_possible(agent, action, &step, &agent.relations, diags, proofs)?;
-        for a in &agent.asserts {
+        let mut told = Told::default();
+        for (i, a) in agent.asserts.iter().enumerate() {
+            if told.skips(a, diags) {
+                continue;
+            }
             let mut after = step.clone();
+            assume_near(&agent.asserts, i, &mut after)?;
             next_moment(agent, action, &mut after, &related(agent, mentioned(a)))?;
-            let claim = Claim { text: &a.claim.text, span: a.claim.span, action: Some(action), help: None };
+            let claim = Claim { text: &a.claim.text, span: a.claim.span, action: Some(action), help: None, piece: a.piece.as_deref() };
             goal(agent, &after, &a.claim.atom, &a.when, one_tick_later, claim, diags, proofs)?;
         }
         for (i, text, span, atom) in var_ranges(agent, Var::Next)? {
             let mut after = step.clone();
             transition(agent, action, &mut after, |q| q == i, true)?;
-            let claim = Claim { text: &text, span, action: Some(action), help: None };
+            let claim = Claim { text: &text, span, action: Some(action), help: None, piece: None };
             goal(agent, &after, &atom, &[], |v| v, claim, diags, proofs)?;
         }
     }
@@ -155,10 +167,49 @@ fn fallback_fits(agent: &Agent, line: &[Turn], diags: &mut Vec<Diagnostic>, proo
 /// What is true at any moment, if everything is as declared.
 fn always(agent: &Agent) -> Option<Problem> {
     let mut p = Problem { atoms: ranges(agent, Var::Now, false)?, splits: vec![] };
-    for a in agent.asserts.iter().chain(&agent.relations) {
+    // The pieces of a `size` are many, and seldom help with anything but each other.
+    for a in agent.asserts.iter().chain(&agent.relations).filter(|a| a.piece.is_none()) {
         assume(a, &mut p)?;
     }
     Some(p)
+}
+
+/// If the claim with this index is a piece of a `size`, adds those that say something
+/// similar. The pieces of one `size` follow each other, sector by sector.
+fn assume_near(asserts: &[Assert], index: usize, p: &mut Problem) -> Option<()> {
+    let Some(own) = &asserts[index].piece else { return Some(()) };
+    let close = |a: &&Assert| a.piece.as_ref().is_some_and(|o| o.origin == own.origin && o.sector.abs_diff(own.sector) <= 1);
+    let (before, after) = asserts.split_at(index);
+    for other in before.iter().rev().take_while(close).chain(after.iter().take_while(close)) {
+        if other.piece.as_ref().is_some_and(|o| o.is_near(own)) {
+            assume(other, p)?;
+        }
+    }
+    Some(())
+}
+
+/// What was already said about the pieces of a `size`. One message is enough for all.
+#[derive(Default)]
+struct Told {
+    messages: usize,
+    last: Option<usize>,
+    done: BTreeSet<usize>,
+}
+
+impl Told {
+    /// Whether this claim needs no proof, because the program is rejected anyway.
+    fn skips(&mut self, a: &Assert, diags: &[Diagnostic]) -> bool {
+        if diags.iter().any(|d| d.too_coarse) {
+            return true;
+        }
+        let errors = diags.iter().filter(|d| d.severity == Severity::Error).count();
+        if let (Some(last), true) = (self.last, errors > self.messages) {
+            self.done.insert(last);
+        }
+        self.messages = errors;
+        self.last = a.piece.as_ref().map(|p| p.origin);
+        self.last.is_some_and(|o| self.done.contains(&o))
+    }
 }
 
 /// These quantities, and all that relations connect with them.
@@ -206,7 +257,7 @@ fn relations_stay_possible(
         transition(agent, action, &mut after, |q| about.contains(&q), false)?;
         let help = "a relation is assumed, so no action may contradict it. Let the action change both sides, or make the relation wider";
         let text = format!("{}` from `relation {}", r.claim.text, r.invariant);
-        let claim = Claim { text: &text, span: r.claim.span, action: Some(action), help: Some(help.into()) };
+        let claim = Claim { text: &text, span: r.claim.span, action: Some(action), help: Some(help.into()), piece: None };
         goal(agent, &after, &r.claim.atom, &r.when, one_tick_later, claim, diags, proofs)?;
     }
     Some(())
@@ -417,7 +468,7 @@ fn goal(
     proofs: &mut Vec<Proof>,
 ) -> Option<()> {
     let mut p = known.clone();
-    goal_atoms(claim_atom, when, rename, &mut p)?;
+    goal_atoms(claim_atom, when, &rename, &mut p)?;
     let place = match claim.action {
         None => "when the agent starts".to_string(),
         Some(a) => format!("after `{}`", a.name),
@@ -432,7 +483,23 @@ fn goal(
             Err(why) => diags.push(rejected_by_kernel(claim.span, &why)),
         },
         Outcome::Possible(model) => {
-            let relevant = relevant(&p);
+            let mut relevant = relevant(&p);
+            // The phases are not in the claim itself, because it is about one direction.
+            for phase in claim.piece.iter().flat_map(|piece| &piece.waves).filter_map(|w| w.phase.as_ref()) {
+                relevant.extend(phase.at.terms.keys().map(|v| rename(*v)));
+            }
+            let size = claim.piece.and_then(|piece| {
+                piece.measure(|v| model.get(&rename(v)).copied().unwrap_or(Rat::ZERO)).map(|m| (piece, m))
+            });
+            if let Some((piece, (size, limit))) = size.filter(|(_, (size, limit))| size <= limit) {
+                // Nothing is wrong with this one, so the pieces were not fine enough.
+                let mut d = Diagnostic::error(claim.span, format!("cannot prove that `{}` holds {place}", claim.text))
+                    .note(format!("here the size comes to {:.1}% of its limit, which is too close to be sure. Elsewhere it may be more", size / limit * 100.0))
+                    .help("leave more room, or make the range of the phase narrower");
+                d.too_coarse = piece.can_refine;
+                diags.push(d);
+                return Some(());
+            }
             let help = no_limit(agent, &relevant, &model).or(claim.help).unwrap_or_else(|| match claim.action {
                 None => "add what must be true at the beginning, as in `start when ...`".to_string(),
                 Some(a) if a.requires.is_empty() && !a.is_reflex() => {
@@ -442,7 +509,14 @@ fn goal(
             });
             diags.push(
                 Diagnostic::error(claim.span, format!("cannot prove that `{}` holds {place}", claim.text))
-                    .note(format!("counterexample: {}", describe(agent, claim.action, &relevant, &model)))
+                    .note(match size {
+                        None => format!("counterexample: {}", describe(agent, claim.action, &relevant, &model)),
+                        Some((_, (size, limit))) => format!(
+                            "counterexample: {}. Together that is {:.0}% of the limit",
+                            describe(agent, claim.action, &relevant, &model),
+                            size / limit * 100.0
+                        ),
+                    })
                     .help(help),
             );
         }

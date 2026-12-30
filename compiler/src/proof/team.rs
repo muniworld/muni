@@ -4,10 +4,10 @@
 //! senses by no more than its `drift`. Here that assumption is proved for every
 //! linked quantity, and the invariants of the team for every combination of actions.
 
-use super::{advice, always, at_start, atoms_of_params, drifting, goal, mentioned, next_moment, one_tick_later, related, relations_stay_possible, start_problem, too_large, Claim, Problem, Proof};
+use super::{advice, always, assume_near, at_start, atoms_of_params, drifting, goal, mentioned, next_moment, one_tick_later, related, relations_stay_possible, start_problem, too_large, Claim, Problem, Proof, Told};
 use crate::diag::{Diagnostic, Severity};
 use crate::linear::{Atom, Lin, Var};
-use crate::model::{Action, Agent, Assert, Condition, Kind};
+use crate::model::{Action, Agent, Condition, Kind};
 use crate::proof::prover::{self, Outcome};
 use crate::team::Team;
 use std::collections::BTreeSet;
@@ -35,8 +35,12 @@ fn prove_all(team: &Team, agents: &[Agent], diags: &mut Vec<Diagnostic>, proofs:
         );
         return Some(());
     }
+    let mut told = Told::default();
     for a in &team.asserts {
-        let claim = Claim { text: &a.claim.text, span: a.claim.span, action: None, help: None };
+        if told.skips(a, diags) {
+            continue;
+        }
+        let claim = Claim { text: &a.claim.text, span: a.claim.span, action: None, help: None, piece: a.piece.as_deref() };
         goal(joint, &start, &a.claim.atom, &a.when, at_start, claim, diags, proofs)?;
     }
 
@@ -50,8 +54,12 @@ fn prove_all(team: &Team, agents: &[Agent], diags: &mut Vec<Diagnostic>, proofs:
             relations_stay_possible(joint, &action, &running(&now, &action)?, std::slice::from_ref(r), diags, proofs)?;
         }
     }
-    for a in &team.asserts {
-        invariant(team, agents, a, &now, &mut left, diags, proofs)?;
+    let mut told = Told::default();
+    for (i, a) in team.asserts.iter().enumerate() {
+        if told.skips(a, diags) {
+            continue;
+        }
+        invariant(team, agents, i, &now, &mut left, diags, proofs)?;
     }
     if !diags.iter().any(|d| d.severity == Severity::Error) {
         advice::invariants(joint, &team.asserts, diags);
@@ -77,23 +85,25 @@ fn movers_of(team: &Team, agents: &[Agent], about: &BTreeSet<usize>) -> Vec<usiz
 fn invariant(
     team: &Team,
     agents: &[Agent],
-    a: &Assert,
+    index: usize,
     now: &Problem,
     left: &mut usize,
     diags: &mut Vec<Diagnostic>,
     proofs: &mut Vec<Proof>,
 ) -> Option<()> {
     // Only what the claim is about can make it false. Relations can say more about that.
+    let a = &team.asserts[index];
     let about = related(&team.joint, mentioned(a));
     let movers = movers_of(team, agents, &about);
     for choice in combinations(team, agents, &movers, left)? {
         let action = team.together(&choice)?;
         let mut step = running(now, &action)?;
+        assume_near(&team.asserts, index, &mut step)?;
         next_moment(&team.joint, &action, &mut step, &about)?;
         let help = (movers.len() > 1).then(|| {
             "all of them can act in the same tick, so each must leave room for what the others do".to_string()
         });
-        let claim = Claim { text: &a.claim.text, span: a.claim.span, action: Some(&action), help };
+        let claim = Claim { text: &a.claim.text, span: a.claim.span, action: Some(&action), help, piece: a.piece.as_deref() };
         goal(&team.joint, &step, &a.claim.atom, &a.when, one_tick_later, claim, diags, proofs)?;
     }
     Some(())
@@ -153,7 +163,7 @@ fn assumptions(
                         "`{}` relies on this: give `{}` a larger `drift` in `{}`, or let the others change it less",
                         member.name, seen.name, agent.name
                     );
-                    let claim = Claim { text: &text, span: link.span, action: action.as_ref(), help: Some(help) };
+                    let claim = Claim { text: &text, span: link.span, action: action.as_ref(), help: Some(help), piece: None };
                     goal(&team.joint, &p, &atom, &when, |v| v, claim, diags, proofs)?;
                 }
             }

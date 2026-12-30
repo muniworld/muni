@@ -160,7 +160,7 @@ fn join(l: &ast::Link, ends: &[(usize, usize)], members: &[Member], agents: &[Ag
     Ok(out)
 }
 
-pub(crate) fn resolve(src: &str, t: &ast::Team, agents: &[Agent], consts: &BTreeMap<String, (Rat, Dim)>) -> R<Team> {
+pub(crate) fn resolve(src: &str, t: &ast::Team, agents: &[Agent], consts: &BTreeMap<String, (Rat, Dim)>, fineness: usize) -> R<Team> {
     let mut members: Vec<Member> = vec![];
     for (name, agent) in &t.members {
         if members.iter().any(|m| m.name == name.text) {
@@ -185,7 +185,7 @@ pub(crate) fn resolve(src: &str, t: &ast::Team, agents: &[Agent], consts: &BTree
     }
 
     let time = units::type_named("time").unwrap_or(RATIO);
-    let mut cx = Cx { src, consts: consts.clone(), quantities: vec![], params: vec![], aliases: BTreeMap::new() };
+    let mut cx = Cx { src, consts: consts.clone(), quantities: vec![], params: vec![], aliases: BTreeMap::new(), fineness };
     if let Some(tick) = lead.tick {
         cx.consts.insert("tick".into(), (tick, time));
     }
@@ -239,10 +239,11 @@ pub(crate) fn resolve(src: &str, t: &ast::Team, agents: &[Agent], consts: &BTree
         let all = |cs: &[Condition]| cs.iter().map(placed).collect::<Vec<_>>();
         joint.start.extend(all(&agent.start));
         for a in &agent.asserts {
-            joint.asserts.push(Assert { invariant: own(&a.invariant), claim: placed(&a.claim), when: all(&a.when) });
+            let piece = a.piece.as_ref().map(|p| Box::new(p.rename(place)));
+            joint.asserts.push(Assert { invariant: own(&a.invariant), claim: placed(&a.claim), when: all(&a.when), piece });
         }
         for a in &agent.relations {
-            joint.relations.push(Assert { invariant: own(&a.invariant), claim: placed(&a.claim), when: all(&a.when) });
+            joint.relations.push(Assert { invariant: own(&a.invariant), claim: placed(&a.claim), when: all(&a.when), piece: None });
         }
         for (q, quantity) in agent.quantities.iter().enumerate() {
             if !links.iter().any(|l| l.ends.contains(&(m, q))) {
@@ -271,8 +272,7 @@ pub(crate) fn resolve(src: &str, t: &ast::Team, agents: &[Agent], consts: &BTree
             return Err(duplicate(name));
         }
         for x in claims {
-            let (claim, when) = (cx.condition(&x.claim)?, cx.conditions(&x.when)?);
-            asserts.push(Assert { invariant: name.text.clone(), claim, when });
+            asserts.extend(cx.asserted(&name.text, x)?);
         }
     }
     joint.asserts.extend(asserts.iter().cloned());

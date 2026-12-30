@@ -141,11 +141,11 @@ fn run(source: &str, r: &Value) -> Result<Value, String> {
         let range = q.range.map(|(lo, hi)| [shown(lo.to_f64(), q.dim), shown(hi.to_f64(), q.dim)]);
         json!({
             "name": q.name, "unit": q.dim.suffix(), "range": range, "values": values,
-            "limits": whole.asserts.iter().filter_map(|a| limit(a, i, q.dim)).collect::<Vec<_>>(),
+            "limits": whole.asserts.iter().filter(|a| a.piece.is_none()).filter_map(|a| limit(a, i, q.dim)).collect::<Vec<_>>(),
             "own": matches!(q.kind, Kind::Var { .. }),
         })
     }).collect();
-    quantities.extend(whole.asserts.iter().filter_map(|a| total(a, whole, &series)));
+    quantities.extend(whole.asserts.iter().filter(|a| a.piece.is_none()).filter_map(|a| total(a, whole, &series)));
     let members: Vec<&str> = team.map_or(vec![whole.name.as_str()], |t| t.members.iter().map(|m| m.name.as_str()).collect());
     Ok(json!({ "quantities": quantities, "steps": steps, "members": members, "held": held.get() }))
 }

@@ -25,8 +25,26 @@ fn impossible(p: &Problem) -> bool {
 
 /// Invariants that say nothing beyond the declared ranges.
 pub fn invariants(agent: &Agent, asserts: &[Assert], diags: &mut Vec<Diagnostic>) {
+    let mut sizes = BTreeSet::new();
     for a in asserts {
-        let _ = invariant(agent, a, diags);
+        let Some(piece) = &a.piece else {
+            let _ = invariant(agent, a, diags);
+            continue;
+        };
+        // One piece alone often says nothing. It matters if none of them does.
+        if sizes.insert(piece.origin) {
+            let all = asserts.iter().filter(|o| o.piece.as_ref().is_some_and(|p| p.origin == piece.origin));
+            let mut found = vec![];
+            for (i, o) in all.enumerate() {
+                let _ = invariant(agent, o, &mut found);
+                if found.len() <= i {
+                    break;
+                }
+            }
+            if found.len() == asserts.iter().filter(|o| o.piece.as_ref().is_some_and(|p| p.origin == piece.origin)).count() {
+                diags.extend(found.into_iter().next());
+            }
+        }
     }
 }
 

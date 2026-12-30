@@ -26,11 +26,13 @@ pub struct Diagnostic {
     /// Extra lines, such as the counterexample of a failed proof.
     pub notes: Vec<String>,
     pub help: Option<String>,
+    /// Only because a `size` was split too coarsely. A finer proof may succeed.
+    pub too_coarse: bool,
 }
 
 impl Diagnostic {
     pub fn error(span: Span, message: impl Into<String>) -> Self {
-        Self { severity: Severity::Error, span, message: message.into(), notes: vec![], help: None }
+        Self { severity: Severity::Error, span, message: message.into(), notes: vec![], help: None, too_coarse: false }
     }
     pub fn warning(span: Span, message: impl Into<String>) -> Self {
         Self { severity: Severity::Warning, ..Self::error(span, message) }

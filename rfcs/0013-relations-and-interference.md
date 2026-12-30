@@ -108,13 +108,15 @@ invariant neutral {
 - **A phase that is sensed** is a quantity, as in `right.draw at phase`.
 - **A phase that is not known** is left out. Then the wave counts in full, as if it were in step with everything else. Not knowing the relation is allowed, and it costs the most.
 - Strengths cannot be negative. An opposite wave is one at 180 degrees.
+- In one `size`, only one difference between phases can be sensed, such as `phase` or `phase - other`. Any number of waves may share it.
+- `size` stands alone on its side of the condition, and it can only be in an `assert`. It cannot be in a `when` or a `requires`.
 - `size` can only have an upper limit. See the open questions.
 
 A condition such as "the level is low" is true or false. It has no phase, and two conditions cannot cancel each other. Phase belongs to quantities that swing.
 
 ### Names
 
-`relation`, `assume`, `size` and `at` should have their meaning only where they are an error today, as with `up` and `down`. No existing program should change its meaning. For `relation` and `assume` this was tried: constants with these names still work. For `size` and `at` it was not tried yet.
+`relation`, `assume`, `size` and `at` should have their meaning only where they are an error today, as with `up` and `down`. No existing program should change its meaning. This was tried: things with the names `relation` and `assume`, and one with the name `size(self, wire)`, still work.
 
 ## Why this is safe
 
@@ -125,13 +127,15 @@ A condition such as "the level is low" is true or false. It has no phase, and tw
 
 For the drift, a limit is a fact that is used only where its `when` is true. Forgetting one leaves a fact out, which never makes a wrong proof possible. Standing still stays within every limit.
 
-**Interference is turned into straight lines.** The proof cannot multiply two changing values, and the strength of a sum of waves is a square root of such products. But a circle can be enclosed by a polygon. In a fixed direction, each wave contributes its strength times a constant, the cosine of the angle between them. If the sum stays below `L * cos(180deg / n)` in each of `n` evenly spread directions, its size is at most `L`.
+**Interference is turned into straight lines.** The proof cannot multiply two changing values, and the strength of a sum of waves is a square root of such products. But a circle can be enclosed by a polygon. In a fixed direction, each wave contributes its strength times a constant, the cosine of the angle between them. If the sum stays below `L * cos(d / 2)` in directions that are at most `d` apart, its size is at most `L`. Only directions between those of the waves are needed, because the sum cannot point anywhere else.
 
 - For a phase with a range, the constant is the largest cosine in that range. This is where strengths must not be negative.
 - A sensed phase is cut into sectors. Each gives the same claims, `when` the phase is in that sector.
 - Cosines are not exact numbers. They are rounded, always to the side that makes the proof harder.
 
-So the kernel sees nothing new. The writing out is new trusted code, together with the check of relations in the runtime. With 24 directions the answer is at most about 1% too careful, which is why the example says 17 A and not 16 A.
+So the kernel sees nothing new. The writing out is new trusted code, together with the check of relations in the runtime.
+
+**The compiler starts coarse and gets finer only where that is needed.** It has four levels, from sectors of 30 degrees to sectors of 2 degrees. If a claim fails although the real size is within the limit, it tries the next level. If the real size is above the limit, that is a counterexample, and it stops.
 
 The relation itself stays a declaration. If the electrician puts both chargers on the same phase, the proof is about another garage.
 
@@ -157,27 +161,39 @@ In a team, each member can keep a relation possible alone while all of them toge
 
 ### Interference
 
-There is no prototype of `size`. The claims that it would become were written out by a script and given to today's compiler, with 24 directions.
+This was measured with a prototype too. It has `size` in agents, parts and members of a team. Again the kernel did not change, and no existing test had to.
 
 | Program | Result |
 | :--- | :--- |
-| Two chargers of 16 A, 120 degrees apart, limit 17 A | proved in 0.1 s |
-| The same, in step | rejected, with a counterexample |
-| The same, 120 degrees apart, but adding the currents as today | rejected |
-| Three chargers on three phases, limit 17 A | proved in 2 s |
+| Two chargers of 16 A, 120 degrees apart, limit 16.01 A | proved in 2 ms |
+| The same with a limit of exactly 16 A | rejected as too close to be sure |
+| Three chargers on three phases, limit 17 A | proved in 14 ms |
+| Two chargers in step, limit 32 A | proved |
+| The same, limit 31 A | rejected, with a counterexample |
 | Two waves of 16 A with a sensed phase, allowed only between 110 and 250 degrees, drift 2 degrees | see below |
 
-The largest true value in the last one is 18.8 A. How close the proof comes depends on the sectors:
+The largest true value in the last one is 18.8 A:
 
-| Sectors | Proved limit that was tried | Claims written out | Time |
+| Limit | Result | Claims | Time |
 | :--- | :--- | :--- | :--- |
-| 30 degrees | 25 A (20 A is rejected) | 288 | 0.6 s |
-| 10 degrees | 21 A (20 A is rejected) | 864 | 5 s |
-| 5 degrees | 20 A | 1728 | 19 s |
+| 25 A | proved | 138 | 8 ms |
+| 21 A | proved | 732 | 0.05 s |
+| 20 A | proved | 2,064 | 0.15 s |
+| 19.3 A | proved | 10,056 | 0.7 s |
+| 19 A | rejected as too close to be sure | | 0.5 s |
 
-If the action is allowed at every phase, it is rejected, as it should be.
+So a limit has to leave about 3% of room if the phase is sensed, and almost none if it is fixed. The first draft of this RFC wrote the claims out by a script. That needed 19 s for the limit of 20 A.
 
-100,000 random sums of two or three waves, with exact phases and with ranges of up to 30 degrees: the true size was never above what the polygon allows. For exact phases it was at most 1.03% too careful.
+- 1,600 random programs with two or three waves and fixed, rough, unknown and sensed phases: 867 were accepted. Each ran in five hostile worlds that turn the phase as fast as the drift allows, and the size was computed separately. It never was above its limit, and came up to 99.8% of it.
+- 100,000 random sums of two or three waves, with exact phases and with ranges of up to 30 degrees: the true size was never above what the polygon allows.
+- 11 mistakes were planted, such as a cosine that is rounded to the easy side, or a missing sector. At first the tests missed two of them. With three more tests, every one is noticed.
+
+A counterexample names the strengths and the phase, and not the lines that the compiler wrote:
+
+```text
+error: cannot prove that `size(left.draw at 0deg + right.draw at phase) <= 17A` holds after `charge`
+   = counterexample: x = ~15.036793A, y = ~9.648501A, phase becomes 89.75deg, left.draw becomes ~15.036793A, right.draw becomes ~9.648501A. Together that is 105% of the limit
+```
 
 ## Alternatives
 
@@ -192,7 +208,6 @@ If the action is allowed at every phase, it is rejected, as it should be.
 - **A phase goes round.** From 359 to 0 degrees is a small step, but `drift` sees a jump of 359. A sensed phase that can pass 0 needs a kind of range that closes on itself.
 - **Can a relation widen steadily**, and not only in steps, as in "0.01 Nm more for every hour"? It would be a straight line and could be proved, but it needs units such as torque per time.
 - **A lower limit**, such as "the two loudspeakers must be heard". The allowed values then surround a hole, and one set of straight lines cannot describe that. It could be split into cases.
-- **How fine should sectors and directions be?** Finer ones prove more and take longer. The compiler could start coarse and refine only where the proof fails.
-- **What should a counterexample show?** It should name the strengths and phases, and not one of 24 lines that nobody wrote.
+- **Several phases that change independently.** Three waves with two sensed differences need sectors for both, so the number of claims multiplies. The prototype rejects this with an error.
 - **Should a team have relations of its own?** Two members can sense one thing with different instruments. Today a `link` makes them the same quantity. The prototype knows only relations inside one member, and the `drift` of a `link` cannot depend on the situation.
 - **Should a limit depend on a `var`?** "While the heater is off, it warms up more slowly" would be useful. But then the world depends on what the agent believes, and that belief has to be true.

@@ -171,6 +171,13 @@ impl Values {
                 None => Expr::Ref(self.quantity(n)),
             },
             Expr::Last(e, s) => Expr::Last(Box::new(self.expr(e)), self.span(*s)),
+            Expr::Size(waves, s) => {
+                let wave = |w: &Wave| Wave {
+                    strength: self.expr(&w.strength),
+                    at: w.at.as_ref().map(|(from, to)| (self.expr(from), to.as_ref().map(|e| self.expr(e)))),
+                };
+                Expr::Size(waves.iter().map(wave).collect(), self.span(*s))
+            }
             Expr::Neg(e, s) => Expr::Neg(Box::new(self.expr(e)), self.span(*s)),
             Expr::Bin(a, op, b) => Expr::Bin(Box::new(self.expr(a)), *op, Box::new(self.expr(b))),
         }
