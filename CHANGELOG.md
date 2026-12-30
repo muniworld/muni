@@ -8,9 +8,12 @@ Programs that were accepted before should still be, and do the same.
 
 - `drift` can name a direction, as in `drift down 1.5m/s * tick` or `drift up 5N down 20N`. A direction that is not named has no limit, so a person who leaves quickly no longer counts as a broken assumption ([RFC 0010](rfcs/0010-drift-in-one-direction.md)). The [observer](examples/observer.muni) uses it.
 - In an invariant, `last x` is the value of `x` one tick earlier, as in `assert torque - last torque <= 2Nm`. So an invariant can say what a decision was based on, without a copy that somebody has to keep up to date ([RFC 0011](rfcs/0011-the-value-before.md)). `last` is still free as a name.
+- `relation` says how sensed quantities belong together, as in `assume gauge.a - gauge.b <= 1Nm` for two gauges on one arm. The proof can use it, and the runtime reports when it is broken. A relation that an action would make impossible is rejected ([RFC 0013](rfcs/0013-relations-and-interference.md)). `relation` and `assume` are still free as names.
+- A `drift` can depend on the situation, as in `drift up 5degC drift up 1degC when level >= 50cm`.
+- A new example, [a kettle](examples/kettle.muni) with both.
 - The [programs of earlier versions](compatibility/) are part of the tests: they have to be accepted and do the same as with the version that they come from.
 
-Rust: the `drift` of `Kind::Sense` is a `Drift` with an `up` and a `down` instead of a number. `ast::Expr` and `linear::Var` have a new variant `Last`.
+Rust: the `drift` of `Kind::Sense` is a `Drift` with an `up` and a `down` instead of a number. `ast::Expr` and `linear::Var` have a new variant `Last`, and `ast::Item` has `Relation`. `ast::Item::Sense` has a list of drifts, `Quantity` has `limits` and `Agent` has `relations`.
 
 Intent states and the protocols: no changes.
 

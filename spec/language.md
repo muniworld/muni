@@ -72,8 +72,39 @@ var torque.limit: torque in 0Nm..20Nm = 8Nm
 
 - `sense` is read from the world. `drift` is how far it can move on its own during one tick. Without `drift` it can jump anywhere in its range.
 - `drift` can name a direction, as in `drift down 1.5m/s * tick` or `drift up 5N down 20N`. **A direction that is not named has no limit.** Limit only what the proof needs: a person who steps back quickly is no reason for an alarm.
+- `drift` can depend on the situation. Several of them can follow each other, and each one with a `when` applies only if that was true at the beginning of the tick. If several apply, the tightest counts:
+
+  ```muni
+  sense water: temperature in 0degC..150degC
+    drift up 5degC
+    drift up 1degC when level >= 10cm
+  ```
+
+  The conditions after `when` are about sensed quantities.
 - `var` belongs to the agent. If it has a range, staying inside is proved like an invariant.
 - A name can have dots, and can look like a call. `distance(self, human)` is one name, not a computation.
+
+### Relations
+
+```muni
+relation gauges {
+  assume gauge.a - gauge.b <= 1Nm
+  assume gauge.b - gauge.a <= 1Nm
+}
+relation floats {
+  assume low.wet >= 1 when high.wet >= 1
+}
+```
+
+A relation says how sensed quantities belong together. No reading is the true one: a limit that is kept on one gauge can be proved for the other one, with the difference between them as the margin.
+
+- **A relation is assumed and not proved**, like a range or a `drift`. The runtime checks it on every tick, and if it is broken, the fallback runs.
+- It is about `sense` quantities. What the agent does with a `var` can be proved, and belongs in an [invariant](#invariants-and-goals).
+- An action that changes one side has to leave the relation possible. If the gauges differ by at most 1 Nm, an action that moves one of them by 3 Nm and not the other is rejected.
+- A part can contain relations, and a [team](#teams) uses those of its members. It cannot have its own.
+- `relation` and `assume` are not reserved words.
+
+[`examples/kettle.muni`](../examples/kettle.muni) uses a relation and a drift that depends on the situation.
 
 ### Start
 
@@ -223,7 +254,7 @@ team Garage {
 
 - `agent left: Charger` gives a member its name in the team. Several members can be the same agent. All of them need the same `tick`.
 - `link` says that quantities of different members are the same thing. A `var` can be linked with what others `sense`: they see the value it had at the beginning of the tick. Its range must lie within theirs.
-- Members that all `sense` a thing can link it too, as in `link left.gap = right.gap drift 0.1m`. Their effects on it add up, and `drift` is how far it moves without any of them. It can name a direction here too.
+- Members that all `sense` a thing can link it too, as in `link left.gap = right.gap drift 0.1m`. Their effects on it add up, and `drift` is how far it moves without any of them. It can name a direction here too, but it cannot depend on the situation.
 - One `link` can join more than two, as in `link a.gap = b.gap = c.gap drift 0m`.
 - A team can also have `start when` conditions.
 
@@ -268,7 +299,7 @@ This list is closed: programs and engines cannot add their own states. [RFC 0004
 
 ## One tick
 
-1. Read every `sense` quantity, and check it against its range and the drift since the last tick.
+1. Read every `sense` quantity, and check it against its range, the drift since the last tick and the relations.
 2. Find the rules whose conditions are true and whose cues match with at least `confidence`.
 3. Sort the suggestions by confidence. Conditions without a cue count as fully certain. Hand-written rules come before symbols, and otherwise the order in the file decides.
 4. Run the first suggestion whose `requires` is true. If the intuition layer reported a `risk` state, only reflexes are considered.

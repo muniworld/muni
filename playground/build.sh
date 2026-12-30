@@ -7,7 +7,7 @@ cd "$(dirname "$0")/.."
 cargo build --locked -p muni-playground --target wasm32-unknown-unknown --profile web
 python3 - <<'PY'
 import base64, json, pathlib
-names = ["observer", "room", "heat_pump", "battery", "garage", "tank", "gripper", "cart", "rejected"]
+names = ["observer", "room", "heat_pump", "kettle", "battery", "garage", "tank", "gripper", "cart", "rejected"]
 examples = [{"name": n, "source": pathlib.Path(f"examples/{n}.muni").read_text("utf-8")} for n in names]
 wasm = pathlib.Path("target/wasm32-unknown-unknown/web/muni_playground.wasm").read_bytes()
 page = pathlib.Path("playground/page.html").read_text("utf-8")

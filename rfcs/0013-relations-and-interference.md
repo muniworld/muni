@@ -1,6 +1,6 @@
 # RFC 0013: Relations and interference
 
-Status: proposed
+Status: relations and the drift that depends on the situation are accepted, and interference is proposed
 
 ## Problem
 
@@ -139,7 +139,7 @@ The relation itself stays a declaration. If the electrician puts both chargers o
 
 ### Relations and drift
 
-A prototype has both, in agents, parts and members of a team. The kernel did not change.
+This was measured with a prototype, before these parts were accepted. It has both, in agents, parts and members of a team. The kernel did not change.
 
 - All tests pass without a change to them, including the [programs of earlier versions](../compatibility/).
 - The arm with two gauges, the floats, the stove and the calibration from above are proved with their relation or limit, and rejected without it. The calibration is also rejected if the action may start 0.1 Nm closer to the limit.
@@ -196,4 +196,3 @@ If the action is allowed at every phase, it is rejected, as it should be.
 - **What should a counterexample show?** It should name the strengths and phases, and not one of 24 lines that nobody wrote.
 - **Should a team have relations of its own?** Two members can sense one thing with different instruments. Today a `link` makes them the same quantity. The prototype knows only relations inside one member, and the `drift` of a `link` cannot depend on the situation.
 - **Should a limit depend on a `var`?** "While the heater is off, it warms up more slowly" would be useful. But then the world depends on what the agent believes, and that belief has to be true.
-- **One RFC or three?** The three parts can be decided and built one by one. Relations and the drift are smaller and useful without interference.
