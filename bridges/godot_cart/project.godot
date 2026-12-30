@@ -1,0 +1,8 @@
+; A Muni world, simulated by Godot. Open this folder in Godot 4 to see the scene.
+
+config_version=5
+
+[application]
+
+config/name="Muni Cart World"
+run/main_scene="res://cart_world.tscn"
