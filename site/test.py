@@ -4,15 +4,16 @@ import html
 import pathlib
 import re
 
-from build import OUT, PAGES, SITE
+from build import OUT, PAGES, SITE, at
 
-pages = {f"{SITE}/{a}/": (OUT / a / "index.html").read_text("utf-8") for a, *_ in PAGES}
-pages[f"{SITE}/"] = (OUT / "index.html").read_text("utf-8")
+playground = at("playground")
+pages = {at(a): (OUT / a / "index.html").read_text("utf-8") for a, *_ in PAGES}
+pages[playground] = (OUT / "playground/index.html").read_text("utf-8")
 ids = {u: set(re.findall(r'id="([^"]+)"', t)) for u, t in pages.items()}
 links = 0
 for url, text in pages.items():
     assert '<meta name="description"' in text and f'<link rel="canonical" href="{url}">' in text, url
-    if url != f"{SITE}/":
+    if url != playground:
         assert text.count("<h1") == 1, url
     # Not inside scripts, which hold the compiler and the words of the playground.
     for link in re.findall(r'href="([^"]+)"', re.sub(r"(?s)<script.*?</script>", "", text)):
@@ -29,6 +30,6 @@ for url, text in pages.items():
 for name in ["llms.txt", "sitemap.xml"]:
     for link in re.findall(re.escape(SITE) + r"/([^)<\s]*)", (OUT / name).read_text("utf-8")):
         assert (OUT / link).exists(), f"{name}: {link}"
-front = re.sub(r"(?s)<(script|style).*?</\1>", "", pages[f"{SITE}/"])
+front = re.sub(r"(?s)<(script|style).*?</\1>", "", pages[playground])
 assert "Muni is a programming language" in front, "the playground does not say what it is without scripts"
 print(f"{len(pages)} pages, {links} links between them")

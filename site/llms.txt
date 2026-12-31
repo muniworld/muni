@@ -9,6 +9,7 @@ To write Muni, read the guide for coding AIs first. The syntax is unlike other l
 - [Standard library](SITE/standard-library.md): parts that are ready to use
 - [Guarantees and limits](SITE/guarantees.md): what is proved, and what has to be trusted
 - [Examples](SITE/examples/): complete programs
-- [What is Muni?](SITE/about/): an introduction
+- [What is Muni?](SITE/): an introduction
+- [Playground](SITE/playground/): the compiler in a web page
 - [Source code](https://github.com/muniworld/muni)
 - [The muni command](https://github.com/muniworld/muni-cli)

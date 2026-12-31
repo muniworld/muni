@@ -4,7 +4,7 @@
 
 한마디로 "직관이 제안하고, 증명이 결정합니다." AI는 틀려도 됩니다. 제안이 그 순간 안전하다고 증명되지 않으면, 증명된 다른 행동을 합니다.
 
-[브라우저에서 해 보기](https://muniworld.github.io/muni/) · [언어 설명서(영어)](../spec/language.md) · [예제(영어)](../examples/) · [English](about.md)
+[브라우저에서 해 보기](../README.md#try-it) · [언어 설명서(영어)](../spec/language.md) · [예제(영어)](../examples/) · [English](about.md)
 
 ## 예제
 

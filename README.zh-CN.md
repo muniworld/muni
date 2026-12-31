@@ -47,7 +47,7 @@
 
 ## 试一试
 
-**[打开在线演练场](https://muniworld.github.io/muni/)**，直接在浏览器中试用。无需安装，你写的内容不会发送到任何地方。
+**[打开在线演练场](https://muniworld.org/playground/)**，直接在浏览器中试用。无需安装，你写的内容不会发送到任何地方。
 
 要在自己的电脑上使用，请在 Linux 或 macOS 上运行：
 
@@ -76,4 +76,4 @@ Muni 是研究原型，请勿用它保障人身安全。本页只是简短介绍
 
 ## 参与进来
 
-最简单的方式是花五分钟填写关于词语感受的[问卷](https://muniworld.github.io/muni/survey/)（英文、韩文）。不需要懂形式化证明。试着弄坏它、把你熟悉的系统写成示例、改进这份翻译，都很有帮助。请看 [CONTRIBUTING](CONTRIBUTING.md)，以及适合新手的 [good first issue](https://github.com/muniworld/muni/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22)。可以用中文提交 issue。
+最简单的方式是花五分钟填写关于词语感受的[问卷](https://muniworld.org/survey/)（英文、韩文）。不需要懂形式化证明。试着弄坏它、把你熟悉的系统写成示例、改进这份翻译，都很有帮助。请看 [CONTRIBUTING](CONTRIBUTING.md)，以及适合新手的 [good first issue](https://github.com/muniworld/muni/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22)。可以用中文提交 issue。

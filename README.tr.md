@@ -47,7 +47,7 @@ Köprüsü olmayan, yalnızca kırk iki atlama taşı olan bir köy. Sori adlı 
 
 ## Dene
 
-**[Deneme alanını aç](https://muniworld.github.io/muni/)** ve bir programı doğrudan tarayıcında değiştir. Kurulacak bir şey yok, yazdıkların da hiçbir yere gönderilmez.
+**[Deneme alanını aç](https://muniworld.org/playground/)** ve bir programı doğrudan tarayıcında değiştir. Kurulacak bir şey yok, yazdıkların da hiçbir yere gönderilmez.
 
 Muni'yi kendi bilgisayarında kullanmak için Linux veya macOS'ta şunu çalıştır:
 
@@ -76,4 +76,4 @@ Muni bir araştırma prototipidir. İnsanların güvenliğini ona emanet etme. B
 
 ## Katıl
 
-En kolayı, sözcüklerin sende ne hissettirdiğini soran beş dakikalık [anket](https://muniworld.github.io/muni/survey/) (İngilizce ve Korece). Kanıtlar hakkında bir şey bilmen gerekmez. Muni'yi bozmayı denemek, bildiğin bir sistemi örnek olarak anlatmak ya da bu çeviriyi düzeltmek de işe yarar. [CONTRIBUTING](CONTRIBUTING.md) sayfasına (İngilizce) ve başlangıç için uygun [good first issue](https://github.com/muniworld/muni/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22) listesine göz at.
+En kolayı, sözcüklerin sende ne hissettirdiğini soran beş dakikalık [anket](https://muniworld.org/survey/) (İngilizce ve Korece). Kanıtlar hakkında bir şey bilmen gerekmez. Muni'yi bozmayı denemek, bildiğin bir sistemi örnek olarak anlatmak ya da bu çeviriyi düzeltmek de işe yarar. [CONTRIBUTING](CONTRIBUTING.md) sayfasına (İngilizce) ve başlangıç için uygun [good first issue](https://github.com/muniworld/muni/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22) listesine göz at.

@@ -6,7 +6,7 @@ Thank you for looking. Questions, doubts and half-finished ideas are welcome, in
 
 | If you… | You could… |
 | :--- | :--- |
-| have five minutes | answer the [survey](https://muniworld.github.io/muni/survey/) about how words feel |
+| have five minutes | answer the [survey](https://muniworld.org/survey/) about how words feel |
 | like to break things | look for a program that is proved and still breaks its rule |
 | know a real system well | [describe it](https://github.com/muniworld/muni/issues/new?template=example.yml), and we work out the rule together |
 | work with models or simulators | connect one through the [engine](spec/engine-protocol.md) or [world](spec/world-protocol.md) protocol, in any language |

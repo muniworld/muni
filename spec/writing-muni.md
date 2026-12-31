@@ -21,7 +21,7 @@ Install the command on Linux or macOS, and see [muni-cli](https://github.com/mun
 curl -fsSL https://raw.githubusercontent.com/muniworld/muni-cli/main/install.sh | sh
 ```
 
-Without a computer to install it on, the [playground](https://muniworld.github.io/muni/) has the same compiler.
+Without a computer to install it on, the [playground](https://muniworld.org/playground/) has the same compiler.
 
 ## A complete program
 

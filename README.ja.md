@@ -47,7 +47,7 @@ Muni では、エージェントが何を感じ、何をしてよく、何が決
 
 ## 試す
 
-**[プレイグラウンドを開く](https://muniworld.github.io/muni/)**と、ブラウザでそのまま試せます。インストールは不要で、書いた内容はどこにも送信されません。
+**[プレイグラウンドを開く](https://muniworld.org/playground/)**と、ブラウザでそのまま試せます。インストールは不要で、書いた内容はどこにも送信されません。
 
 自分のコンピューターで使うには、Linux または macOS で次を実行してください。
 
@@ -76,4 +76,4 @@ Muni は研究用の試作品です。人の安全を任せないでください
 
 ## 参加する
 
-いちばん手軽なのは、言葉の感じ方を答える5分の[アンケート](https://muniworld.github.io/muni/survey/)（英語・韓国語）です。証明の知識は要りません。壊してみる、身近なシステムを例として教える、この翻訳を直すなど、どれも助けになります。[CONTRIBUTING](CONTRIBUTING.md) と、最初に取り組みやすい [good first issue](https://github.com/muniworld/muni/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22) をご覧ください。Issue は日本語でもかまいません。
+いちばん手軽なのは、言葉の感じ方を答える5分の[アンケート](https://muniworld.org/survey/)（英語・韓国語）です。証明の知識は要りません。壊してみる、身近なシステムを例として教える、この翻訳を直すなど、どれも助けになります。[CONTRIBUTING](CONTRIBUTING.md) と、最初に取り組みやすい [good first issue](https://github.com/muniworld/muni/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22) をご覧ください。Issue は日本語でもかまいません。

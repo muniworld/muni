@@ -29,7 +29,7 @@ jobs:
         run: node survey/answers.mjs collect > /dev/null
       - uses: actions/upload-pages-artifact@v3
         with:
-          path: target/playground
+          path: target/site
       # Settings > Pages > Source: GitHub Actions. Until then there is nowhere to publish to.
       - id: pages
         env:
