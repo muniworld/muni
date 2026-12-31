@@ -7,7 +7,7 @@
 
 ### La intuición sugiere. La demostración decide.
 
-Un lenguaje pequeño para una IA que actúa en el mundo real, cerca de las personas.
+**Muni es un pequeño lenguaje de programación para una IA que actúa en el mundo real, cerca de las personas.**
 
 **Así como Rust protege la memoria, Muni protege lo que hace una IA.** Ambos encuentran el error antes de ejecutar nada. La demostración de Muni vale mientras el mundo se comporte como lo [declaraste](spec/guarantees.md).
 

@@ -1,0 +1,14 @@
+# Muni
+
+> Muni is a programming language for AI that acts in the real world. An AI suggests what an agent does, and a proof shows before the program runs that no suggestion can break the declared rules. Open source (MIT), version VERSION, a research prototype that must not be relied on to keep people safe.
+
+To write Muni, read the guide for coding AIs first. The syntax is unlike other languages, and `muni check` tells whether a program is proved.
+
+- [Guide for coding AIs](SITE/guide.md): a complete program, the rules, common mistakes with their messages, and how to fix a failed proof
+- [Manual](SITE/language.md): the whole language
+- [Standard library](SITE/standard-library.md): parts that are ready to use
+- [Guarantees and limits](SITE/guarantees.md): what is proved, and what has to be trusted
+- [Examples](SITE/examples/): complete programs
+- [What is Muni?](SITE/about/): an introduction
+- [Source code](https://github.com/muniworld/muni)
+- [The muni command](https://github.com/muniworld/muni-cli)

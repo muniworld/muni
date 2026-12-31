@@ -7,7 +7,7 @@
 
 ### Intuition suggests. Proof decides.
 
-A small language for AI that acts in the real world, near people.
+**Muni is a small programming language for AI that acts in the real world, near people.**
 
 **As Rust guards memory, Muni guards what an AI does.** Both find the mistake before anything runs. Muni's proof holds as long as the world behaves as you [declared](#what-is-and-is-not-guaranteed).
 
@@ -19,7 +19,7 @@ A small language for AI that acts in the real world, near people.
 
 **English** · [한국어](README.ko.md) · [日本語](README.ja.md) · [简体中文](README.zh-CN.md) · [Español](README.es.md) · [ไทย](README.th.md) · [Türkçe](README.tr.md)
 
-[Playground](https://muniworld.github.io/muni/) · [Install](#try-it) · [Examples](#what-people-can-build) · [Language](spec/language.md) · [Contribute](CONTRIBUTING.md) · [The story](docs/story.md)
+[Playground](https://muniworld.github.io/muni/) · [What is Muni?](https://muniworld.github.io/muni/about/) · [Install](#try-it) · [Examples](#what-people-can-build) · [Language](spec/language.md) · [Contribute](CONTRIBUTING.md) · [The story](docs/story.md)
 
 </div>
 
@@ -78,6 +78,8 @@ muni run greeter.muni --world worst
 ```
 
 `--world worst` simulates a person who always moves in the least convenient way. Now change `1.3m` to `1.2m` in the file and run it again: Muni refuses, and shows you when it would go wrong.
+
+If an AI writes programs for you, give it [the guide for coding AIs](spec/writing-muni.md). It fits on one page and lists the usual mistakes.
 
 ## What people can build
 
@@ -209,7 +211,7 @@ Muni is young, so one person can still shape it. You do not need to know formal 
 
 | Folder | Contents |
 | :--- | :--- |
-| [`spec/`](spec/language.md) | The language, its standard library, its guarantees, and the protocols for engines and simulators |
+| [`spec/`](spec/language.md) | The language, its standard library, its guarantees, [a guide for coding AIs](spec/writing-muni.md), and the protocols for engines and simulators |
 | [`roadmap/`](roadmap/v1.md) | What comes next, and how we know that it is done |
 | [`rfcs/`](rfcs/) | Design decisions, and [how to propose one](rfcs/README.md) |
 | [`examples/`](examples/) | Programs to start from, including one that is wrong on purpose |
@@ -218,6 +220,7 @@ Muni is young, so one person can still shape it. You do not need to know formal 
 | [`compiler/`](compiler/) | Parser, intent types and proof core, with no dependencies |
 | [`interfaces/`](interfaces/) | How to connect a robot, a simulator or your own intuition layer |
 | [`playground/`](playground/) | The compiler in a web page, to try programs without installing anything |
+| [`site/`](site/) | Turns the manual into web pages |
 | [`survey/`](survey/) | The questions about how words feel, and a tool to read the answers |
 | [`assets/`](assets/) | The logo and pictures |
 | [`runtime/`](runtime/) | Runs proven agents, with a reference intuition layer and a simulated world |

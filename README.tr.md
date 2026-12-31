@@ -7,7 +7,7 @@
 
 ### Sezgi önerir. Kanıt karar verir.
 
-Gerçek dünyada, insanların yakınında hareket eden yapay zekâ için küçük bir dil.
+**Muni, gerçek dünyada, insanların yakınında hareket eden yapay zekâ için küçük bir programlama dilidir.**
 
 **Rust belleği nasıl koruyorsa, Muni de yapay zekânın yaptıklarını öyle korur.** İkisi de hatayı, daha hiçbir şey çalışmadan bulur. Muni'nin kanıtı, dünya [bildirdiğin gibi](spec/guarantees.md) davrandığı sürece geçerlidir.
 
