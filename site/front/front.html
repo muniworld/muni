@@ -1,0 +1,88 @@
+<section class="shore" data-stones='{{js}}'>
+<div class="hello">
+<h1>{{h1}}</h1>
+<p>{{lead}}</p>
+</div>
+<svg class="land" viewBox="0 0 1200 400" preserveAspectRatio="none" aria-hidden="true"><path d="M0 100C120 20 210 46 330 80S520 28 650 74 860 0 980 46 1120 58 1200 24V200H0Z" fill="#c7809a"/><path d="M0 138C150 90 260 120 420 132S700 100 830 124 1080 84 1200 112V200H0Z" fill="#7d5590"/></svg>
+<div class="river"><i></i><i></i><i></i><i></i></div>
+<svg class="bank" viewBox="0 0 1200 200" preserveAspectRatio="none" aria-hidden="true"><path d="M560 200C640 96 760 44 880 32S1110 10 1200 16V200Z" fill="#211f45"/></svg>
+<svg class="rope" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><path d="M0 0Q55 62 100 100" vector-effect="non-scaling-stroke"/></svg>
+<div class="stones" role="group" aria-label="{{stones}}">
+<button type="button" style="--z:7;--x:47;--mx:34;--y:5;--s:1"><b></b></button>
+<button type="button" style="--z:6;--x:41;--mx:19;--y:16;--s:.86"><b></b></button>
+<button type="button" style="--z:5;--x:34;--mx:13;--y:27;--s:.73"><b></b></button>
+<button type="button" style="--z:4;--x:36;--mx:25;--y:37;--s:.62"><b></b></button>
+<button type="button" style="--z:3;--x:43;--mx:42;--y:44;--s:.53"><b></b></button>
+<button type="button" style="--z:2;--x:50.5;--mx:56;--y:49.5;--s:.45"><b></b></button>
+<button type="button" style="--z:1;--x:57;--mx:69;--y:53.5;--s:.39"><b></b></button>
+</div>
+<div class="basket" aria-hidden="true"></div>
+<svg class="pair" viewBox="650 412 390 290" role="img" aria-label="{{pair}}"><g><path d="M786 660C782 560 812 508 862 508S944 560 942 660Z" fill="#fff"/><path d="M862 508C912 508 944 560 942 660H884C900 600 892 540 862 508Z" fill="#d9d3ee"/><path d="M752 668C752 628 780 610 812 610S864 632 864 668ZM864 668C864 628 890 610 922 610S976 632 976 668Z" fill="#fff"/><path d="M922 610C954 610 976 632 976 668H940C946 640 940 622 922 610Z" fill="#d9d3ee"/><path d="M850 655h28v13h-28z" fill="#fff"/><circle class="head" cx="864" cy="474" r="33" fill="#d93a22"/><path class="staff" d="M1000 672L1022 420" stroke="#8f8bd0" stroke-width="8" stroke-linecap="round"/></g><g><path d="M664 690C662 632 682 604 712 604S762 632 760 690Z" fill="#8f8bd0"/><path d="M712 604C742 604 762 632 760 690H728C736 654 730 622 712 604Z" fill="#7d5590"/><circle cx="712" cy="580" r="24" fill="#fff"/><path d="M687 578C687 556 700 549 714 549S738 558 737 578C722 574 704 568 687 578Z" fill="#7d5590"/></g></svg>
+<div class="say"><p aria-live="polite">{{say}}</p><button type="button" class="pull" hidden>{{pull}}</button><button type="button" class="again" hidden>{{again}}</button></div>
+<button type="button" class="sound" aria-pressed="true">{{sound}}</button>
+</section>
+
+<section class="know">
+<div>
+<h2>{{know}}</h2>
+<ul>
+<li><q>{{k1}}</q><p>{{k1b}}</p></li>
+<li><q>{{k2}}</q><p>{{k2b}}</p></li>
+<li><q>{{k3}}</q><p>{{k3b}}</p></li>
+<li><q>{{k4}}</q><p>{{k4b}}</p></li>
+</ul>
+<p class="so">{{so}}</p>
+</div>
+</section>
+
+<section class="play" data-words='{{play}}'>
+<div>
+<h2>{{game}}</h2>
+<p>{{gameb}}</p>
+<div class="room">
+<div class="near"><span>1 m</span></div>
+<svg class="robot" viewBox="0 0 120 170" role="img" aria-label="{{robot}}"><path d="M20 160V74a40 40 0 0 1 80 0V160Z" fill="#2b2a63"/><path d="M72 160C84 120 82 66 60 34a40 40 0 0 1 40 40V160Z" fill="#211f45"/><circle cx="60" cy="16" r="13" fill="#d93a22"/><path d="M34 66h52a12 12 0 0 1 0 28H34a12 12 0 0 1 0-28Z" fill="#fff"/><circle cx="48" cy="80" r="6" fill="#211f45"/><circle cx="74" cy="80" r="6" fill="#211f45"/><circle cx="36" cy="160" r="10" fill="#8f8bd0"/><circle cx="84" cy="160" r="10" fill="#8f8bd0"/></svg>
+<svg class="human" viewBox="0 0 120 170" role="img" aria-label="{{human}}"><path d="M28 170C24 110 36 74 60 74S96 110 92 170Z" fill="#d93a22"/><path d="M60 74C84 74 96 110 92 170H70C78 130 74 98 60 74Z" fill="#ad2a17"/><circle cx="60" cy="46" r="24" fill="#fff"/><path d="M35 44C35 22 48 15 62 15S86 24 85 44C70 40 52 34 35 44Z" fill="#211f45"/></svg>
+<output>2.40 m</output>
+</div>
+<div class="desk">
+<div class="set"><label for="step">{{step}} <b>20 cm</b></label><input id="step" type="range" min="0" max="20" value="20"></div>
+<div class="set"><label for="moves">{{moves}}</label><select id="moves"><option value="-10">{{m1}}</option><option value="0">{{m2}}</option><option value="10">{{m3}}</option></select></div>
+<button type="button" class="go">{{go}}</button>
+<label class="off"><input type="checkbox" id="off"> {{off}}</label>
+</div>
+<p class="told" aria-live="polite">{{told}}</p>
+<dl><div><dt>{{tries}}</dt><dd>0</dd></div><div><dt>{{stopped}}</dt><dd>0</dd></div><div><dt>{{closest}}</dt><dd>2.40 m</dd></div></dl>
+<details><summary>{{change}}</summary><p>{{changeb}}</p></details>
+</div>
+</section>
+
+<section class="tale">
+<div>
+<h2>{{tale}}</h2>
+<ol>
+<li><svg viewBox="0 0 200 120" aria-hidden="true"><path d="M0 96h200v24H0z" fill="#3a377c"/><path d="M60 96a38 30 0 0 1 76 0Z" fill="#8f8bd0"/><path d="M150 18 112 66" stroke="#fff" stroke-width="7" stroke-linecap="round"/><path d="M84 54 78 42M98 48V34" stroke="#f3a08c" stroke-width="5" stroke-linecap="round"/></svg><h3>{{t1}}</h3><p>{{t1b}}</p></li>
+<li><svg viewBox="0 0 200 120" aria-hidden="true"><path d="M0 96h200v24H0z" fill="#3a377c"/><circle cx="118" cy="60" r="44" fill="#f3a08c" opacity=".28"/><path d="M118 22v14M100 38h36l6 44H94Z" stroke="#fff" stroke-width="5" fill="#d93a22" stroke-linejoin="round"/><path d="M118 48c10 12 8 24 0 26-8-2-10-14 0-26Z" fill="#f8c9bb"/><path d="M34 96c0-34 8-48 24-48s22 14 22 48Z" fill="#8f8bd0"/><circle cx="58" cy="34" r="13" fill="#fff"/></svg><h3>{{t2}}</h3><p>{{t2b}}</p></li>
+<li><svg viewBox="0 0 200 120" aria-hidden="true"><path d="M0 84q25-12 50 0t50 0 50 0 50 0v36H0Z" fill="#3a377c"/><g transform="rotate(-16 100 84)"><path d="M62 92a38 34 0 0 1 76 0Z" fill="#f3a08c"/><path d="M104 59 96 72l9 6-8 14" fill="none" stroke="#7a1f12" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"/></g><path d="M0 94q25-12 50 0t50 0 50 0 50 0v26H0Z" fill="#3a377c"/></svg><h3>{{t3}}</h3><p>{{t3b}}</p></li>
+<li><svg viewBox="0 0 200 120" aria-hidden="true"><path d="M0 96h200v24H0z" fill="#3a377c"/><path d="M0 16Q100 58 200 28" fill="none" stroke="#fff" stroke-width="4"/><path d="M100 42v14M76 56h48l-7 28H83Z" stroke="#fff" stroke-width="4" fill="#d93a22" stroke-linejoin="round"/></svg><h3>{{t4}}</h3><p>{{t4b}}</p></li>
+</ol>
+<blockquote><p>{{quote}}</p><p>{{quote2}}</p></blockquote>
+<a class="button" href="{{storyat}}">{{read}}</a>
+</div>
+</section>
+
+<section class="vows">
+<div>
+<h2>{{vows}}</h2>
+<ul>
+<li><a href="{{examples}}#kettle"><b>{{v1}}</b> {{v1b}}</a></li>
+<li><a href="{{examples}}#fans"><b>{{v2}}</b> {{v2b}}</a></li>
+<li><a href="{{examples}}#battery"><b>{{v3}}</b> {{v3b}}</a></li>
+<li><a href="{{examples}}#garage"><b>{{v4}}</b> {{v4b}}</a></li>
+<li><a href="{{examples}}#gripper"><b>{{v5}}</b> {{v5b}}</a></li>
+<li><a href="{{examples}}#tank"><b>{{v6}}</b> {{v6b}}</a></li>
+</ul>
+<p>{{honest}}</p>
+<a class="button" href="{{playground}}">{{try}}</a>
+</div>
+</section>

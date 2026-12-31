@@ -7,7 +7,7 @@ The rules for what may change are in [RFC 0004](rfcs/0004-versions-and-compatibi
 No changes to the language.
 
 - [A guide for coding AIs](spec/writing-muni.md): a complete program, the rules, common mistakes with their messages, and what to do when a proof fails.
-- [Web pages](https://muniworld.org/) about the language, with the manual and the examples, which can be read without running scripts.
+- [Web pages](https://muniworld.org/) about the language, with the manual and the examples, which can be read without running scripts. The first page opens with the river of [the story](docs/story.md): knock on the stones, and then try to make a robot bump into a person.
 
 ## 0.3.3
 
