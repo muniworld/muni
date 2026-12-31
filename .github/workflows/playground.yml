@@ -21,13 +21,15 @@ jobs:
       - run: playground/build.sh
       - run: node playground/test.mjs
       - run: survey/build.sh && node survey/test.mjs
+      - run: pip install markdown==3.11.5
+      - run: python3 site/build.py && python3 site/test.py
       - name: How many answers have arrived
         env:
           GH_TOKEN: ${{ github.token }}
         run: node survey/answers.mjs collect > /dev/null
       - uses: actions/upload-pages-artifact@v3
         with:
-          path: target/playground
+          path: target/site
       # Settings > Pages > Source: GitHub Actions. Until then there is nowhere to publish to.
       - id: pages
         env:

@@ -4,7 +4,7 @@
 
 Muni's intuition layer turns words such as "slight hesitation" into numbers. Those numbers began as guesses. This survey replaces them with what people feel.
 
-**[Answer it](https://muniworld.github.io/muni/survey/)**, in English or Korean. There are two parts, and one of them is plenty:
+**[Answer it](https://muniworld.org/survey/)**, in English or Korean. There are two parts, and one of them is plenty:
 
 | Part | Question | Time | Answers needed |
 | :--- | :--- | :--- | :--- |

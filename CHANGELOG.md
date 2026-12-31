@@ -2,6 +2,13 @@
 
 The rules for what may change are in [RFC 0004](rfcs/0004-versions-and-compatibility.md).
 
+## Next
+
+No changes to the language.
+
+- [A guide for coding AIs](spec/writing-muni.md): a complete program, the rules, common mistakes with their messages, and what to do when a proof fails.
+- [Web pages](https://muniworld.org/) about the language, with the manual and the examples, which can be read without running scripts.
+
 ## 0.3.3
 
 Programs that were accepted before should still be, and do the same. In 24,000 random changes of the examples, all 5,282 programs that 0.3.2 accepted are accepted with the same proofs and messages.

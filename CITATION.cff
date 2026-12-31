@@ -9,6 +9,7 @@ abstract: >-
 authors:
   - name: "The Muni contributors"
 repository-code: "https://github.com/muniworld/muni"
+url: "https://muniworld.org/"
 license: MIT
 version: "0.3.3"
 keywords:

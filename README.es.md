@@ -7,7 +7,7 @@
 
 ### La intuición sugiere. La demostración decide.
 
-Un lenguaje pequeño para una IA que actúa en el mundo real, cerca de las personas.
+**Muni es un pequeño lenguaje de programación para una IA que actúa en el mundo real, cerca de las personas.**
 
 **Así como Rust protege la memoria, Muni protege lo que hace una IA.** Ambos encuentran el error antes de ejecutar nada. La demostración de Muni vale mientras el mundo se comporte como lo [declaraste](spec/guarantees.md).
 
@@ -47,7 +47,7 @@ Una aldea no tiene puente, solo cuarenta y dos piedras para cruzar el río. Sori
 
 ## Pruébalo
 
-**[Abre el playground](https://muniworld.github.io/muni/)** y cambia un programa en tu navegador. No hay nada que instalar, y lo que escribes no se envía a ninguna parte.
+**[Abre el playground](https://muniworld.org/playground/)** y cambia un programa en tu navegador. No hay nada que instalar, y lo que escribes no se envía a ninguna parte.
 
 Para usarlo en tu ordenador, instala `muni` en Linux o macOS:
 
@@ -76,4 +76,4 @@ Muni es un prototipo de investigación. No confíes en él para proteger a las p
 
 ## Participa
 
-Lo más fácil es responder a una [encuesta](https://muniworld.github.io/muni/survey/) de cinco minutos sobre cómo se sienten las palabras (en inglés o coreano). No hace falta saber de demostraciones. Ayuda mucho intentar romperlo, proponer un sistema que conozcas como ejemplo o mejorar esta traducción. Consulta [CONTRIBUTING](CONTRIBUTING.md) y los [good first issues](https://github.com/muniworld/muni/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22), tareas pequeñas y bien descritas para empezar. Puedes abrir issues en español.
+Lo más fácil es responder a una [encuesta](https://muniworld.org/survey/) de cinco minutos sobre cómo se sienten las palabras (en inglés o coreano). No hace falta saber de demostraciones. Ayuda mucho intentar romperlo, proponer un sistema que conozcas como ejemplo o mejorar esta traducción. Consulta [CONTRIBUTING](CONTRIBUTING.md) y los [good first issues](https://github.com/muniworld/muni/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22), tareas pequeñas y bien descritas para empezar. Puedes abrir issues en español.

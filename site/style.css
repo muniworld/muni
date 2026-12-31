@@ -1,0 +1,24 @@
+:root{color-scheme:light dark;--bg:light-dark(#fff,#0e1116);--ink:light-dark(#0c0d10,#f3f4f6);--soft:light-dark(#5b606b,#a3a9b5);--rule:light-dark(#d9dce1,#2b303a);--pane:light-dark(#f4f5f7,#161a21);--blue:light-dark(#0a5cff,#6ea0ff)}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.6 Figtree,"Avenir Next","Segoe UI","Apple SD Gothic Neo","Noto Sans KR",system-ui,sans-serif}
+header{display:flex;flex-wrap:wrap;gap:8px 28px;align-items:center;padding:12px max(2vw,16px);border-bottom:1.5px solid var(--rule)}
+.logo{line-height:0}.logo svg{width:96px;height:30px}
+nav{display:flex;flex-wrap:wrap;gap:0 18px}
+nav a{color:var(--ink);text-decoration:none;font-size:15px;line-height:36px}
+nav a:hover,nav a[aria-current]{text-decoration:underline;text-decoration-thickness:2px;text-underline-offset:6px}
+main{max-width:800px;margin:0 auto;padding:40px 16px 96px}
+h1,h2,h3{line-height:1.15;text-wrap:balance}
+h1{font-size:clamp(32px,5vw,46px);margin:0 0 20px}
+h2{font-size:27px;margin:52px 0 12px}
+h3{font-size:20px;margin:34px 0 8px}
+p,li,td{overflow-wrap:break-word}
+:lang(ko){word-break:keep-all}
+a{color:var(--blue)}
+:focus-visible{outline:3px solid var(--blue);outline-offset:2px}
+code{font:.88em ui-monospace,"SF Mono",Menlo,Consolas,"Noto Sans Mono CJK KR",monospace;background:var(--pane);padding:2px 5px;border-radius:4px}
+pre{background:var(--pane);padding:16px;border-radius:8px;overflow-x:auto;line-height:1.5}
+pre code{background:none;padding:0;font-size:14px}
+.wide{overflow-x:auto}
+table{border-collapse:collapse;font-size:15px;line-height:1.45}
+th,td{text-align:left;vertical-align:top;padding:9px 18px 9px 0;border-bottom:1.5px solid var(--rule)}
+th:empty{padding:0}

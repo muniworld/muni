@@ -1,14 +1,14 @@
 name: Survey answers
-description: Made by the survey page at muniworld.github.io/muni/survey
+description: Made by the survey page at muniworld.org/survey
 title: Survey answers
 labels: [survey]
 body:
   - type: markdown
     attributes:
       value: |
-        Thank you! The [survey page](https://muniworld.github.io/muni/survey/) fills this in for you. Press the green button to send it. Your answers will be public.
+        Thank you! The [survey page](https://muniworld.org/survey/) fills this in for you. Press the green button to send it. Your answers will be public.
 
-        고맙습니다! [설문 페이지](https://muniworld.github.io/muni/survey/)가 아래 칸을 채워 줍니다. 초록색 버튼을 누르면 전달됩니다. 답은 공개됩니다.
+        고맙습니다! [설문 페이지](https://muniworld.org/survey/)가 아래 칸을 채워 줍니다. 초록색 버튼을 누르면 전달됩니다. 답은 공개됩니다.
   - type: input
     id: code
     attributes:

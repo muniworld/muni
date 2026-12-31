@@ -3,7 +3,9 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width">
-<title>Muni playground</title>
+<title>Muni playground: try the programming language in your browser</title>
+<meta name="description" content="Try Muni, a programming language in which an AI suggests and a proof decides. Change a program and see at once whether its safety rules are proved.">
+<link rel="canonical" href="https://muniworld.org/playground/">
 <meta name="claude:search" content="A playground for the Muni language. Write a program for a robot, a room, a battery or two chargers, see at once whether its safety rules are proved or which situation breaks them, and run it in a simulated world. Editor on the left, a verdict and a large line chart on the right, in English and Korean. Also: online editor, compiler explorer, REPL.">
 <style>
 :root{color-scheme:light dark;--bg:light-dark(#fff,#0e1116);--ink:light-dark(#0c0d10,#f3f4f6);--soft:light-dark(#5b606b,#a3a9b5);--rule:light-dark(#d9dce1,#2b303a);--pane:light-dark(#f4f5f7,#161a21);--red:light-dark(#e6261f,#ff5a52);--blue:light-dark(#0a5cff,#6ea0ff);--green:light-dark(#007a44,#3ecf8e);--amber:light-dark(#8a5a00,#ffb400)}
@@ -83,7 +85,7 @@ footer{color:var(--soft);font-size:14px}a{color:var(--blue)}
       <p class="said" id="said"></p>
     </div>
     <details id="proofs"><summary></summary><ul></ul></details>
-    <footer><p><span data-t="foot"></span> <a href="https://github.com/muniworld/muni/blob/main/spec/language.md" data-t="manual"></a> · <a href="https://github.com/muniworld/muni" data-t="source"></a> · <a href="https://muniworld.github.io/muni/survey/" data-t="survey"></a></p></footer>
+    <footer><p><span data-t="what">Muni is a programming language in which an AI suggests what an agent does, and a proof shows before it runs that no suggestion can break the rules.</span> <a href="https://muniworld.org/" data-t="about">What is Muni?</a></p><p><span data-t="foot"></span> <a href="https://muniworld.org/language/" data-t="manual"></a> · <a href="https://github.com/muniworld/muni" data-t="source"></a> · <a href="https://muniworld.org/survey/" data-t="survey"></a></p></footer>
   </section>
 </main>
 <script type="application/json" id="examples">EXAMPLES_JSON</script>
@@ -102,6 +104,7 @@ en: {
   line: n => `Go to line ${n}`, claims: 'Everything that was proved', limit: 'never crossed', tick: 'tick',
   fallback: 'safe fallback', hover: 'Point at the chart to see what happened in each tick.',
   did: (n, w) => `Tick ${n}: ${w}`, because: b => ` because of “${b}”`, fell: ' because nothing else was allowed', refused: n => ` (${n} refused)`,
+  what: 'Muni is a programming language in which an AI suggests what an agent does, and a proof shows before it runs that no suggestion can break the rules.', about: 'What is Muni?',
   foot: 'Everything runs in this page, and nothing is sent anywhere. Muni is a research prototype: do not rely on it to keep people safe.', manual: 'Manual', source: 'Source code', survey: 'Help with a 5-minute survey',
   stopped: 'It did not run: ',
 },
@@ -115,6 +118,7 @@ ko: {
   line: n => `${n}번째 줄로 가기`, claims: '증명한 모든 것', limit: '절대 넘지 않음', tick: '틱',
   fallback: '안전 행동', hover: '차트를 가리키면 매 틱에 무슨 일이 있었는지 보입니다.',
   did: (n, w) => `${n}번째 틱: ${w}`, because: b => ` (이유: “${b}”)`, fell: ' (다른 행동이 허락되지 않음)', refused: n => `, 거절된 제안 ${n}개`,
+  what: 'Muni는 AI가 무엇을 할지 제안하고, 어떤 제안도 규칙을 깰 수 없음을 실행 전에 증명하는 프로그래밍 언어입니다.', about: 'Muni란?',
   foot: '모든 것이 이 페이지 안에서 돌아가며, 어디로도 보내지 않습니다. Muni는 연구용 시제품이므로 사람의 안전을 맡기지 마세요.', manual: '설명서(영어)', source: '소스 코드', survey: '5분 설문으로 돕기',
   stopped: '실행되지 않았습니다: ',
 }};
