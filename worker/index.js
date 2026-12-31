@@ -35,11 +35,15 @@ export default {
     if (!(await signed(request, body))) return say(401, { error: 'not signed' });
     let question;
     try { question = JSON.parse(body); } catch { return say(400, { error: 'not JSON' }); }
-    const { model, messages, max_tokens, temperature } = question ?? {};
+    const { model, messages, max_tokens, temperature, reasoning_effort, chat_template_kwargs } = question ?? {};
     if (!MODEL.test(model) || !Array.isArray(messages)) return say(400, { error: 'needs a model and messages' });
+    const input = { messages, max_tokens: Math.min(Number(max_tokens) || 1000, MOST_TOKENS), temperature };
+    // How much a model thinks before it answers. Not every model knows these.
+    if (reasoning_effort !== undefined) input.reasoning_effort = reasoning_effort;
+    if (chat_template_kwargs !== undefined) input.chat_template_kwargs = chat_template_kwargs;
     const began = Date.now();
     try {
-      const answer = await env.AI.run(model, { messages, max_tokens: Math.min(Number(max_tokens) || 1000, MOST_TOKENS), temperature });
+      const answer = await env.AI.run(model, input);
       return say(200, { ms: Date.now() - began, answer });
     } catch (e) {
       return say(502, { ms: Date.now() - began, error: String(e?.message ?? e) });
