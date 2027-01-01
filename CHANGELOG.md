@@ -8,6 +8,9 @@ No changes to the language.
 
 - [A guide for coding AIs](spec/writing-muni.md): a complete program, the rules, common mistakes with their messages, and what to do when a proof fails.
 - [Web pages](https://muniworld.org/) about the language, with the manual and the examples, which can be read without running scripts.
+- `muni check` shows the mistakes of several items at once, and says what to write instead for the mistakes that are made most, such as `state: assessing`, `assert a >= 0 and a <= 1` or a number without a unit. They come from programs that AI models wrote after reading one page about Muni.
+
+Rust: `parser::parse` and `lexer::lex` return a list of messages instead of one.
 
 ## 0.3.3
 

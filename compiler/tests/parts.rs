@@ -24,7 +24,7 @@ fn rejects(src: &str, expected: &str) {
 #[test]
 fn the_library_is_well_formed() {
     for (name, src) in MODULES {
-        let file = parser::parse(src).unwrap_or_else(|e| panic!("{}", e.render(name, src)));
+        let file = parser::parse(src).unwrap_or_else(|e| panic!("{}", e[0].render(name, src)));
         assert!(file.agents.is_empty() && file.consts.is_empty() && !file.parts.is_empty());
         assert_eq!(module(name).unwrap().len(), file.parts.len());
     }

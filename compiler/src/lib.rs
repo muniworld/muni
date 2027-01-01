@@ -62,7 +62,7 @@ impl Report {
 pub fn check(src: &str) -> Report {
     let file = match parser::parse(src) {
         Ok(f) => f,
-        Err(e) => return Report { program: None, proofs: vec![], diagnostics: vec![e] },
+        Err(diagnostics) => return Report { program: None, proofs: vec![], diagnostics },
     };
     // Waves are proved with a few pieces if that is enough, and with more if not.
     let mut report = check_with(src, &file, 0);
