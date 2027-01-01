@@ -42,6 +42,8 @@ PAGES = [
      "How any AI model can be the intuition layer of a Muni program, with one line of JSON for each question.", None),
     ("world-protocol", "spec/world-protocol.md", "Connecting a simulator to Muni: the world protocol",
      "How a simulator in any language can be the world of a Muni program and test what it assumes.", None),
+    ("experience", "spec/experience.md", "Experience: what a Muni program did, and what came of it",
+     "The format in which a Muni program writes down the situation, what was done and what came of it, without guessing causes.", None),
     ("ko", "site/ko.md", "Muni란? 현실에서 움직이는 AI를 위한 프로그래밍 언어",
      "Muni(무니)는 AI가 제안하고 증명이 결정하는 프로그래밍 언어입니다. 어떤 제안도 규칙을 깰 수 없음을 실행 전에 증명합니다.", "한국어"),
     ("story", "docs/story.md", "The silent sage: the story behind the Muni programming language",

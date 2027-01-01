@@ -213,7 +213,10 @@ impl<'a> Executor<'a> {
             let reading = world.sense(&q.name);
             self.unknown[i] = reading.is_none_or(|v| q.range.is_some_and(|r| !within(v, r)));
             match reading {
-                None => record.breaches.push(format!("no reading for `{}`", q.name)),
+                None => {
+                    record.breaches.push(format!("no reading for `{}`", q.name));
+                    record.missing.push(q.name.clone());
+                }
                 Some(v) => {
                     if let Some((lo, hi)) = self.allowed[i].filter(|r| !within(v, *r)) {
                         record.breaches.push(format!(

@@ -189,3 +189,4 @@ These need the version after 0.3.3:
 - [The language](language.md), [its standard library](standard-library.md), and [what is guaranteed](guarantees.md)
 - [Examples](../examples/), all of them proved except `rejected.muni`
 - [Connecting a model](engine-protocol.md) or [a simulator](world-protocol.md), with lines of JSON
+- [Experience](experience.md): what was done and what came of it, written down by a run

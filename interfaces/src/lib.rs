@@ -6,10 +6,13 @@
 //!   model. It is **not trusted**: whatever it answers, only proven actions run.
 //! - [`protocol`] lets an intuition layer run as a separate program.
 //! - [`TickRecord`] is the trace format that a run produces.
+//! - [`Experience`] is what was done in a situation, and what came of it.
 
+mod experience;
 pub mod protocol;
 pub mod world;
 
+pub use experience::{Act, Did, Experience, Origin, Outcome, Situation, Suggestion};
 use muni_compiler::{IntentState, Rat};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -84,6 +87,9 @@ pub struct TickRecord {
     /// Assumptions about the world that turned out to be false. If this is not
     /// empty, the proof does not cover this tick.
     pub breaches: Vec<String>,
+    /// Sensed quantities without a reading. Their entry in `values` is from an earlier tick.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub missing: Vec<String>,
     pub invariants_hold: bool,
     /// How far the goals are from being met. Zero means all are met.
     pub goal_gap: f64,

@@ -1,6 +1,6 @@
 # RFC 0016: What was done, and what came of it
 
-Status: proposed
+Status: accepted, implemented in the version after 0.3.3. [Experience](../spec/experience.md) describes the format.
 
 ## Problem
 
@@ -25,17 +25,17 @@ It is tempting to add what caused the result. This proposal does not, because a 
 **1. An experience is one line of JSON.**
 
 ```json
-{"from":"device","agent":"Follower","situation":{"distance(self, human)":1.2,"human.hand":null},"suggestion":[{"action":"walk","verdict":"ran"}],"did":{"action":"walk","args":{"pace":0.4},"fallback":false},"noticed":[],"result":{"situation":{"distance(self, human)":1.1,"human.hand":0.3},"goal_gap":0.0,"kept":true},"times":3}
+{"from":"simulator","agent":"Follower","situation":{"distance(self, human)":2.75,"human.hand":0.5},"suggestion":[{"action":"walk","verdict":"ran"},{"action":"walk","verdict":"outranked"}],"did":{"action":"walk","args":{"pace":1.2},"fallback":false},"noticed":[],"result":{"situation":{"distance(self, human)":2.75,"human.hand":0.5},"noticed":[],"goal_gap":0.35,"kept":true},"times":4}
 ```
 
 | Field | Meaning |
 | :--- | :--- |
 | `from` | `device` or `simulator` |
-| `situation` | What was read, in base units. `null` if no reading came |
+| `situation` | What was read and what the agent knows itself, in base units. `null` if no reading came |
 | `suggestion` | What the intuition layer and the rules suggested, and what became of it |
 | `did` | What ran. In a team one entry for each member |
-| `noticed` | The assumptions that were broken, as the runtime reported them |
-| `result` | What was read one tick later, how far the goals were then, and whether every invariant held |
+| `noticed` | What was broken, as the runtime reported it |
+| `result` | What was read one tick later, what was noticed then, how far the goals were, and whether every invariant held |
 | `times` | How often exactly this happened |
 
 There is no field for a cause. A program that is tested with faults on purpose may say at the beginning of a run which ones it put in. That is also something that was done.
@@ -80,8 +80,11 @@ This was a simulator, which moves people at random. It says nothing about how re
 - **Write down what made the difference.** That needs a guess about causes, or many repetitions with one thing changed. It can be worked out from the record later, by whoever wants to, and does not have to be part of it.
 - **Let the runtime weigh its suggestions by experience.** Then a decision would depend on a file that grows, two runs of the same program would differ, and nobody could repeat what happened.
 
+## Decided while it was implemented
+
+- **How alike two situations have to be.** Values are rounded to a twentieth of their range, or to what stands after `give or take` if that is more. In the 20 walks, 19,980 moments then became 2,908 lines. With a hundredth of the range there were 18,816, so nearly nothing was counted. Lines about something broken are not rounded.
+- **`muni practice` keeps its own lessons.** They say what the engine answered to each cue, which it needs to learn. An experience says what the agent did.
+
 ## Open questions
 
-- **How alike do two situations have to be to count as the same?** Readings are hardly ever equal to the last digit. They could be rounded to a part of their range, or to what stands after `give or take`, because nobody can tell readings apart that are closer than that.
 - **Is one tick later soon enough?** What somebody feels about being held shows after seconds and not after 100 ms.
-- **Should `muni practice` write this instead of its own lessons?** It was not released yet with its present format, so it could still change.

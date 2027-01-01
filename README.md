@@ -177,7 +177,7 @@ error: cannot prove that `distance(self, human) >= 0.8m` holds after `approach`
 
 **Agents can share a rule.** Two chargers that each behave well can still blow a fuse together. A [`team`](spec/language.md#teams) proves what holds when all of its members act at the same time, whatever each of them chooses.
 
-**Assumptions can be tested.** A simulator in any language can be [the world of an agent](spec/world-protocol.md). When its physics do not match what you declared, the run says which assumption was broken.
+**Assumptions can be tested.** A simulator in any language can be [the world of an agent](spec/world-protocol.md). When its physics do not match what you declared, the run says which assumption was broken. It can also [write down](spec/experience.md) what was done and what came of it.
 
 **The vocabulary can grow.** A `symbol` is a pattern that worked often enough to be written down as a plain rule. It goes through the same checks as everything else, so learning cannot weaken a proof.
 
