@@ -699,21 +699,29 @@ impl Parser<'_> {
                 self.expect_word("in")?;
                 let range = self.range()?;
                 let error = self.give_or_take()?;
+                let late = if self.eat_word("late") { Some(self.expr()?) } else { None };
                 let mut drift = vec![];
                 while let Some(d) = self.drift()? {
                     drift.push(d);
                 }
                 if self.at_word("give") {
                     return Err(self.unexpected("an agent item or `}`").help(match error {
+                        None if late.is_some() && drift.is_empty() => "write how far a reading can be off before how late it is, as in `give or take 2cm late 300ms`",
                         None => "write how far a reading can be off before the `drift`, as in `give or take 2cm drift 3cm`",
                         Some(_) => "how far a reading can be off is said once",
+                    }));
+                }
+                if self.at_word("late") {
+                    return Err(self.unexpected("an agent item or `}`").help(match late {
+                        None => "write how long a sensor takes before the `drift`, as in `late 300ms drift 3cm`",
+                        Some(_) => "how late a sensor is is said once",
                     }));
                 }
                 if self.at("=") {
                     return Err(self.unexpected("an agent item or `}`")
                         .help("a `sense` is measured, so it has no first value. Write `start when` for what is true at the beginning"));
                 }
-                Item::Sense { name, ty, range, error, drift }
+                Item::Sense { name, ty, range, error, late, drift }
             }
             "var" => {
                 let name = self.declared(&word)?;

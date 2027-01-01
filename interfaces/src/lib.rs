@@ -25,6 +25,18 @@ pub struct Command {
     pub args: Vec<(String, Rat)>,
     /// How each sensed quantity is expected to change because of the action.
     pub expected: Vec<(String, Rat)>,
+    /// What `expected` depends on that the runtime does not know exactly.
+    pub varies: Vec<Varies>,
+}
+
+/// A change that depends on a quantity whose sensor is late. `expected` was worked out for
+/// one value of it. For each unit that it really is above that, the change is larger by `by`.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Varies {
+    pub quantity: String,
+    pub with: String,
+    pub expected_at: Rat,
+    pub by: Rat,
 }
 
 pub trait World {
@@ -90,6 +102,10 @@ pub struct TickRecord {
     /// Sensed quantities without a reading. Their entry in `values` is from an earlier tick.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub missing: Vec<String>,
+    /// The lowest and the highest value that can still be there, for quantities with `late`.
+    /// What the agent decided is safe for all between them.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub there: BTreeMap<String, (f64, f64)>,
     pub invariants_hold: bool,
     /// How far the goals are from being met. Zero means all are met.
     pub goal_gap: f64,

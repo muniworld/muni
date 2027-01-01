@@ -1,8 +1,8 @@
-use crate::executor::{holds, kept, shorten, Executor, Halt, StartError};
+use crate::executor::{certain, kept, shorten, Executor, Halt, Moment, StartError};
 use muni_compiler::model::Kind;
 use muni_compiler::team::Team;
 use muni_compiler::{Rat, Report};
-use muni_interfaces::{Command, CueQuery, IntuitionLayer, Reading, TeamRecord, World};
+use muni_interfaces::{Command, CueQuery, IntuitionLayer, Reading, TeamRecord, Varies, World};
 
 /// Runs the members of a team. In each tick all of them sense the same moment, and
 /// then act at the same time.
@@ -12,7 +12,7 @@ use muni_interfaces::{Command, CueQuery, IntuitionLayer, Reading, TeamRecord, Wo
 pub struct TeamExecutor<'a> {
     team: &'a Team,
     members: Vec<Executor<'a>>,
-    last: Vec<Rat>,
+    last: Moment,
     tick: u64,
 }
 
@@ -69,11 +69,11 @@ impl<'a> TeamExecutor<'a> {
             let mut view = View { values: &values, places: &m.places, names, command: None };
             members.push(Executor::start(report, Some(&agent.name), &mut view)?);
         }
-        let exact: Vec<Rat> = values.iter().map(|v| v.unwrap_or(Rat::ZERO)).collect();
-        if let Some(c) = team.joint.start.iter().find(|c| !holds(c, &exact, &[])) {
+        let now = together(team, &members);
+        if let Some(c) = team.joint.start.iter().find(|c| !certain(c, &now, &[])) {
             return Err(StartError::NotReady(c.text.clone()));
         }
-        Ok(TeamExecutor { team, members, last: exact, tick: 0 })
+        Ok(TeamExecutor { team, members, last: now, tick: 0 })
     }
 
     pub fn team(&self) -> &Team {
@@ -82,16 +82,12 @@ impl<'a> TeamExecutor<'a> {
 
     /// Members that know the same thing under different names get the same number.
     fn shorten(&mut self) {
-        let mut joint = vec![Rat::ZERO; self.team.joint.quantities.len()];
-        for (m, ex) in self.team.members.iter().zip(&self.members) {
-            for (place, v) in m.places.iter().zip(ex.values()) {
-                joint[*place] = *v;
-            }
-        }
+        let mut joint = together(self.team, &self.members);
         shorten(&self.team.joint, &self.last, &mut joint);
         for (m, ex) in self.team.members.iter().zip(&mut self.members) {
-            for (place, v) in m.places.iter().zip(ex.values_mut()) {
-                *v = joint[*place];
+            let vars = ex.source().quantities.iter().map(|q| matches!(q.kind, Kind::Var { .. }));
+            for ((place, v), _) in m.places.iter().zip(ex.values_mut()).zip(vars).filter(|(_, var)| *var) {
+                *v = joint.values[*place];
             }
         }
         self.last = joint;
@@ -122,10 +118,10 @@ impl<'a> TeamExecutor<'a> {
             records.push(ex.begin(&mut view));
             views.push(view);
         }
-        let exact: Option<Vec<Rat>> = values.iter().copied().collect();
-        let invariants_hold = exact.is_some_and(|v| {
-            self.team.asserts.iter().all(|a| kept(joint, a, &self.last, &v))
-        });
+        // A late sensor can be silent for a while, and then it is still known what can be there.
+        let known = values.iter().zip(&joint.quantities).all(|(v, q)| v.is_some() || q.late.is_some());
+        let now = together(self.team, &self.members);
+        let invariants_hold = known && self.team.asserts.iter().all(|a| kept(a, &self.last, &now));
         // One broken assumption is enough: the proof is about all of them together.
         let covered = invariants_hold && records.iter().all(|r| r.breaches.is_empty() && r.invariants_hold);
 
@@ -133,7 +129,7 @@ impl<'a> TeamExecutor<'a> {
 
         self.shorten();
 
-        let mut together = Command { action: String::new(), args: vec![], expected: vec![] };
+        let mut together = Command { action: String::new(), args: vec![], expected: vec![], varies: vec![] };
         for (((m, ex), view), record) in self.team.members.iter().zip(&mut self.members).zip(&mut views).zip(&mut records) {
             ex.finish(view, &mut Whose(&m.name, &mut *intuition), record, covered, everything)?;
             let Some(c) = view.command.take() else { continue };
@@ -142,6 +138,15 @@ impl<'a> TeamExecutor<'a> {
             }
             together.action.push_str(&format!("{}.{}", m.name, c.action));
             together.args.extend(c.args.into_iter().map(|(n, v)| (format!("{}.{n}", m.name), v)));
+            let joint_name = |name: &str| {
+                let q = view.names.iter().position(|n| *n == name)?;
+                Some(joint.quantities[m.places[q]].name.clone())
+            };
+            for v in c.varies {
+                if let (Some(quantity), Some(with)) = (joint_name(&v.quantity), joint_name(&v.with)) {
+                    together.varies.push(Varies { quantity, with, ..v });
+                }
+            }
             for (name, change) in c.expected {
                 let Some(q) = view.names.iter().position(|n| *n == name) else { continue };
                 let name = &joint.quantities[m.places[q]].name;
@@ -157,6 +162,25 @@ impl<'a> TeamExecutor<'a> {
         self.tick += 1;
         Ok(record)
     }
+}
+
+/// What all members know together. If several know the same thing, the one that knows it
+/// best counts, which for a linked `var` is its owner.
+fn together(team: &Team, members: &[Executor]) -> Moment {
+    let n = team.joint.quantities.len();
+    let mut out = Moment { values: vec![Rat::ZERO; n], off: vec![Rat::ZERO; n], doubt: vec![Rat::ZERO; n] };
+    let mut seen = vec![false; n];
+    for (m, ex) in team.members.iter().zip(members) {
+        let now = ex.now();
+        for (i, place) in m.places.iter().copied().enumerate() {
+            let better = now.off[i].checked_cmp(out.off[place]).is_some_and(|o| o.is_lt());
+            if !seen[place] || better {
+                seen[place] = true;
+                (out.values[place], out.off[place], out.doubt[place]) = (now.values[i], now.off[i], now.doubt[i]);
+            }
+        }
+    }
+    out
 }
 
 fn joint_names<'a>(ex: &Executor<'a>) -> Vec<&'a str> {

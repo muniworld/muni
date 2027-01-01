@@ -64,8 +64,13 @@ pub fn prove(agent: &Agent, diags: &mut Vec<Diagnostic>) -> Vec<Proof> {
 /// both: whatever the agent decides or works out uses the reading, and every promise and
 /// every assumption is about what is there. In a proof `Now` is what is there, so this
 /// writes `Now + Error` wherever the program means the reading.
+///
+/// With `late` there is no such difference: a condition only counts as true if it is true
+/// of everything that can still be there, and so also of what is there.
 fn as_read(agent: &Agent) -> Option<Agent> {
     let mut out = agent.clone();
+    out.quantities.iter_mut().filter(|q| q.late.is_some()).for_each(|q| q.error = Rat::ZERO);
+    let agent = &out.clone();
     if agent.quantities.iter().all(|q| q.error.is_zero()) {
         return Some(out);
     }
@@ -190,7 +195,14 @@ fn fallback_fits(agent: &Agent, line: &[Turn], diags: &mut Vec<Diagnostic>, proo
         return Some(());
     }
     let mut p = always(agent)?;
-    for turn in line {
+    // Where nobody knows exactly what is there, maybe nobody knows that one of them is
+    // allowed. Then the last one runs.
+    let unclear = |t: &Turn| {
+        let late = |v: &Var| matches!(v, Var::Now(i) if agent.quantities[*i].late.is_some());
+        t.requires.iter().any(|c| c.sensed.is_none() && c.atom.expr.terms.keys().any(late))
+    };
+    let vague = line.iter().any(unclear);
+    for (_, turn) in line.iter().enumerate().filter(|(i, t)| *i == line.len() - 1 || !unclear(t)) {
         // One false condition is enough to keep a reflex from running.
         let mut cases = vec![];
         for c in &turn.requires {
@@ -216,7 +228,7 @@ fn fallback_fits(agent: &Agent, line: &[Turn], diags: &mut Vec<Diagnostic>, proo
             diags.push(
                 Diagnostic::error(span, "there are situations in which no fallback is allowed")
                     .note(format!("counterexample: {}", describe(agent, None, &about, &model)))
-                    .help("name another reflex that is allowed then, as in `fallback heat else cool else wait`, or add an invariant that excludes this"),
+                    .help(if vague { "a sensor is late, so nobody may know which of them is allowed, and then the last one runs. Name one at the end that is allowed in every situation" } else { "name another reflex that is allowed then, as in `fallback heat else cool else wait`, or add an invariant that excludes this" }),
             );
         }
         Outcome::GaveUp => diags.push(too_large(span)),
@@ -664,13 +676,25 @@ fn relevant(p: &Problem) -> BTreeSet<Var> {
 /// Values for every quantity that satisfy the start conditions, if there are any, and how
 /// far the reading of each is off then. That is zero wherever possible.
 pub fn starting_point(agent: &Agent) -> Option<(Vec<Rat>, Vec<Rat>)> {
+    let first = agent;
     let agent = &as_read(agent)?;
     let wrong = start_problem(agent)?;
     let mut exact = wrong.clone();
     for (i, _) in agent.quantities.iter().enumerate().filter(|(_, q)| !q.error.is_zero()) {
         exact.atoms.push(Atom::eq(&Lin::var(Var::Error(i)), &Lin::default())?);
     }
-    [exact, wrong].iter().find_map(|p| {
+    // An agent only starts if everything that can be there is fine, so leave room for that.
+    let mut roomy = exact.clone();
+    for c in &agent.start {
+        let mut expr = c.atom.expr.clone();
+        for (v, k) in &c.atom.expr.terms {
+            let Var::Now(i) = *v else { continue };
+            let (down, up) = first.quantities[i].at_rest()?;
+            expr = expr.add(&Lin::constant(if k.is_neg() { k.mul(up)? } else { k.neg().mul(down)? }))?;
+        }
+        roomy.atoms.push(Atom::new(expr, c.atom.rel));
+    }
+    [roomy, exact, wrong].iter().find_map(|p| {
         let Outcome::Possible(m) = prover::solve(p) else { return None };
         let all = |var: fn(usize) -> Var| (0..agent.quantities.len()).map(|i| m.get(&var(i)).copied().unwrap_or(Rat::ZERO)).collect();
         Some((all(Var::Now), all(Var::Error)))

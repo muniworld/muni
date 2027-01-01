@@ -167,8 +167,8 @@ pub enum Item {
     Intent(Name),
     Tick(Expr),
     Confidence(Expr),
-    /// `error` is what stands after `give or take`.
-    Sense { name: Name, ty: Name, range: Range, error: Option<Expr>, drift: Vec<Drift> },
+    /// `error` is what stands after `give or take`, and `late` what stands after `late`.
+    Sense { name: Name, ty: Name, range: Range, error: Option<Expr>, late: Option<Expr>, drift: Vec<Drift> },
     Var { name: Name, ty: Name, range: Option<Range>, init: Expr },
     Start(Vec<Compare>),
     /// Also required by every action that does not change what it is about.

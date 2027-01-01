@@ -5,6 +5,7 @@ use muni_compiler::model::{Agent, Assert, Drift, Kind, Limit};
 use muni_compiler::proof::starting_point;
 use muni_compiler::Rat;
 use muni_interfaces::{Command, World};
+use std::collections::VecDeque;
 
 /// How the simulated world moves on its own.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -37,6 +38,10 @@ struct Sense {
     /// What the sensor shows, and how far that can be off.
     shown: Rat,
     error: Rat,
+    /// How old what it shows is on average, in ticks, and what was there at the end of
+    /// every tick, the newest first.
+    late: Rat,
+    past: VecDeque<Rat>,
     range: (Rat, Rat),
     drift: Option<Drift>,
     limits: Vec<Limit>,
@@ -58,7 +63,8 @@ impl SimWorld {
             let limits = q.limits.clone();
             let (value, shown) = (start[i], start[i].add(off[i])?);
             let (name, error, bad) = (q.name.clone(), q.error, push.signum());
-            senses.push(Sense { name, index: i, value, shown, error, range, drift: *drift, limits, bad });
+            let (late, past) = (q.late.unwrap_or(Rat::ZERO), VecDeque::from([value]));
+            senses.push(Sense { name, index: i, value, shown, error, late, past, range, drift: *drift, limits, bad });
         }
         // Spread the seed's bits, and never start the generator at zero.
         let rng = seed.wrapping_add(1).wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1;
@@ -73,7 +79,7 @@ impl SimWorld {
     /// Overrides a sensed value, and lets its sensor show it. False if there is no such quantity.
     pub fn set(&mut self, name: &str, value: Rat) -> bool {
         let found = self.senses.iter_mut().find(|s| s.name == name);
-        found.map(|s| (s.value, s.shown) = (value, value)).is_some()
+        found.map(|s| (s.value, s.shown, s.past) = (value, value, VecDeque::from([value]))).is_some()
     }
 
     /// A number from -100 to 100.
@@ -133,12 +139,17 @@ impl World for SimWorld {
         }
         for (s, v) in self.senses.iter_mut().zip(values) {
             s.value = v;
+            s.past.push_front(v);
+            s.past.truncate(PAST);
         }
         for i in 0..self.senses.len() {
             self.show(i);
         }
     }
 }
+
+/// How many ticks a late sensor can look back.
+const PAST: usize = 60;
 
 /// A push for a quantity that stays where it is, even if it could jump.
 const STILL: i64 = i64::MAX;
@@ -147,8 +158,9 @@ impl SimWorld {
     /// Decides what a sensor shows next. The worst one makes things look better than they
     /// are, and every now and then the opposite, so that it also jumps as far as it can.
     fn show(&mut self, i: usize) {
+        let seen = self.seen(i).unwrap_or(self.senses[i].value);
         if self.senses[i].error.is_zero() {
-            self.senses[i].shown = self.senses[i].value;
+            self.senses[i].shown = seen;
             return;
         }
         let random = self.percent();
@@ -161,12 +173,54 @@ impl SimWorld {
             (Disturbance::Random, _) => random,
         };
         let off = Rat::new(share as i128, 100).and_then(|p| s.error.mul(p));
-        let shown = off.and_then(|o| clamp(s.value.add(o)?, s.range)).unwrap_or(s.value);
+        let shown = off.and_then(|o| clamp(seen.add(o)?, s.range)).unwrap_or(seen);
         // Shorter numbers, but never further off than it may be.
-        let most = s.value.sub(s.error).zip(s.value.add(s.error));
+        let most = seen.sub(s.error).zip(seen.add(s.error));
         self.senses[i].shown = most.map_or(shown, |(lo, hi)| {
             neighbours(shown).into_iter().flatten().find(|r| within(*r, (lo, hi)) && within(*r, s.range)).unwrap_or(shown)
         });
+    }
+
+    /// What a late sensor follows: a mixture of two earlier moments that are `late` ticks
+    /// old on average. The worst one picks those that hide the most.
+    fn seen(&mut self, i: usize) -> Option<Rat> {
+        if self.senses[i].late.is_zero() {
+            return Some(self.senses[i].value);
+        }
+        let (random, other) = (self.percent().unsigned_abs() as usize, self.percent().unsigned_abs() as usize);
+        let s = &self.senses[i];
+        // Something can change right at the beginning of a tick, so what is there at the end
+        // of the one before is the same as a moment that is hardly older than this one.
+        let was = |age: usize| s.past.get(age + 1).or(s.past.back()).copied();
+        let young = usize::try_from(s.late.numer().div_euclid(s.late.denom())).unwrap_or(PAST);
+        if young >= PAST {
+            return s.past.back().copied();
+        }
+        let mix = |a: usize, b: usize| -> Option<Rat> {
+            let (from, to) = (Rat::int(a as i64), Rat::int(b as i64));
+            let share = s.late.sub(from)?.div(to.sub(from)?)?;
+            let (a, b) = (was(a)?, was(b)?);
+            let v = a.add(b.sub(a)?.mul(share)?)?;
+            // With a little more of what is there now it is a mixture too.
+            let below = v.checked_cmp(s.value)?.is_lt();
+            Some(if below { measured(v, v, s.value) } else { measured(v, s.value, v) })
+        };
+        let old = young + 1 + s.past.len();
+        match (self.disturbance, s.bad) {
+            (Disturbance::None, _) => mix(young, young + 1),
+            (Disturbance::Worst, bad) if bad != 0 && random < 80 => {
+                let pairs = (0..=young).flat_map(|a| (young + 1..old).map(move |b| (a, b)));
+                let mut worst = s.value;
+                for v in pairs.filter_map(|(a, b)| mix(a, b)) {
+                    let order = v.checked_cmp(worst)?;
+                    if if bad > 0 { order.is_lt() } else { order.is_gt() } {
+                        worst = v;
+                    }
+                }
+                Some(worst)
+            }
+            _ => mix(random % (young + 1), young + 1 + other % (old - young)),
+        }
     }
 
     /// Whether this is true of what is there. `None` if it is about anything else, such
@@ -191,6 +245,13 @@ impl SimWorld {
     fn moved(&self, s: &Sense, push: i64, command: &Command, now: &[Rat]) -> Rat {
         let share = Rat::new(if push == STILL { 0 } else { push as i128 }, 100).unwrap_or(Rat::ZERO);
         let effect = command.expected.iter().find(|e| e.0 == s.name).map_or(Rat::ZERO, |e| e.1);
+        // The runtime did not know exactly what is there, but the world does.
+        let effect = (command.varies.iter().filter(|v| v.quantity == s.name))
+            .try_fold(effect, |sum, v| {
+                let real = self.senses.iter().position(|o| o.name == v.with).map(|i| now[i])?;
+                sum.add(real.sub(v.expected_at)?.mul(v.by)?)
+            })
+            .unwrap_or(effect);
         let next = match s.drift {
             Some(mut d) => (|| {
                 // A limit counts unless it is known that it does not apply.

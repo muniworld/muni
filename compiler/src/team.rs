@@ -138,6 +138,10 @@ fn join(l: &ast::Link, ends: &[(usize, usize)], members: &[Member], agents: &[Ag
                 return Err(error(i, format!("`{}` and `{}` can be off by different amounts", l.ends[i].text, l.ends[0].text))
                     .help("there is one reading for all of them, so write the same `give or take` in each agent"));
             }
+            if of(*e).late != out.late {
+                return Err(error(i, format!("`{}` and `{}` are not equally late", l.ends[i].text, l.ends[0].text))
+                    .help("there is one reading for all of them, so write the same `late` in each agent"));
+            }
         }
         out.kind = Kind::Sense { drift: Some(drift) };
         return Ok(out);

@@ -218,11 +218,12 @@ impl Values {
     }
     fn item(&self, item: &Item) -> Item {
         match item {
-            Item::Sense { name, ty, range, error, drift } => Item::Sense {
+            Item::Sense { name, ty, range, error, late, drift } => Item::Sense {
                 name: self.quantity(name),
                 ty: self.plain(ty),
                 range: self.range(range),
                 error: self.exprs(error),
+                late: self.exprs(late),
                 drift: (drift.iter())
                     .map(|d| Drift { up: self.exprs(&d.up), down: self.exprs(&d.down), when: self.compares(&d.when), span: d.span })
                     .collect(),

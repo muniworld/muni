@@ -88,6 +88,24 @@ var torque.limit: torque in 0Nm..20Nm = 8Nm
   ```
 
   Then one name stands for two things. **Every promise is about what is really there**: an `invariant` has to hold for every distance that fits the reading, and `drift`, `relation` and the effects of an action say how the real distance changes. **Every decision uses the reading**, because there is nothing else: `when`, `requires`, `start`, `prefer`, and whatever an action or an `intend` works out. To keep 50 cm with a drift of 3 cm, `requires gap >= 53cm` is not enough any more, and 55 cm are. The error can be another one at every tick, and the runtime allows for that. Without `give or take` a reading counts as exact.
+- `late` says how long a sensor takes. It comes after `give or take` and before `drift`, and needs a `tick`:
+
+  ```muni
+  sense gap: length in 0m..5m give or take 2cm late 300ms drift 3cm
+  ```
+
+  It is the average age of what the sensor shows. Write 300 ms if it shows what was there 300 ms ago, and also if it follows slowly and has made 63% of a change after 300 ms, which data sheets call the time constant or the response time. If a data sheet says 90%, divide that time by 2.3. Too much is safe, and too little is not.
+
+  For such a quantity the runtime works with everything that can still be there, **from a lowest to a highest value**. Both move by what the agent does and by the `drift`, and a reading takes away what does not fit it. If no reading comes, they move apart, and that alone is no broken assumption. Then:
+
+  - **`start` and every `requires` have to be true of all of it.** The less an agent knows, the less it may do, and you do not have to leave room for that. To keep 50 cm with a drift of 3 cm, `requires gap >= 53cm` is enough, as with an exact sensor.
+  - Cues, goals, `when` in a `perceive` and the amounts after `intend` use the middle. They are wishes, and no proof relies on them.
+  - The last reflex of a `fallback` line always has to be allowed, because nobody may know whether the others are.
+  - An action cannot work out the value of a `var` from it. Make the amount a parameter, and ask for it with `intend run(about ...)`.
+  - At the start only the `drift` has moved it. If that leaves out a direction, anything is possible there.
+  - If a reading fits nothing that can still be there, an assumption was broken. That can be the sensor, the `drift` or an effect, and the runtime does not guess which.
+
+  `late 0s` is a sensor that follows at once and may be silent for a while. **A sensor that stands still and stays believable goes unnoticed**, because nothing contradicts it. Against that only a second one helps, with a `relation` between them and a `requires` for each. [`examples/chip.muni`](../examples/chip.muni) has a slow thermometer.
 - `var` belongs to the agent. If it has a range, staying inside is proved like an invariant.
 - A name can have dots, and can look like a call. `distance(self, human)` is one name, not a computation.
 
@@ -351,8 +369,8 @@ This list is closed: programs and engines cannot add their own states. [RFC 0004
 
 ## One tick
 
-1. Read every `sense` quantity, and check it against its range, the drift since the last tick and the relations. If readings can be off, only what no real value could explain counts as broken.
+1. Read every `sense` quantity, and check it against its range, the drift since the last tick and the relations. If readings can be off, only what no real value could explain counts as broken. For a quantity with `late`, work out what can still be there.
 2. Find the rules whose conditions are true and whose cues match with at least `confidence`.
 3. Sort the suggestions by confidence. Conditions without a cue count as fully certain. Hand-written rules come before symbols, and otherwise the order in the file decides.
 4. Run the first suggestion whose amounts are in range and whose `requires` is true. Amounts with `about` are worked out here. If the intuition layer reported a `risk` state, only reflexes are considered.
-5. If nothing is left, or an assumption was broken, run the fallback: in each `fallback` line the first reflex whose `requires` is true. After a broken assumption there may be none, and then the last one runs. A condition about a quantity whose reading is missing or out of range counts as false.
+5. If nothing is left, or an assumption was broken, run the fallback: in each `fallback` line the first reflex whose `requires` is true. After a broken assumption there may be none, and then the last one runs. A condition about a quantity whose reading is missing or out of range counts as false. With `late` it counts as true if it is true of everything that can still be there.

@@ -1,0 +1,41 @@
+// A chip that computes as much as it can without getting too hot.
+//
+// Its thermometer is exact to a third of a degree, but it follows slowly: 9.4 seconds
+// after a change it shows 63% of it. An agent that believes the reading turns the power up,
+// sees nothing happen, and turns it up again.
+
+// How far the chip gets toward its final temperature in one tick.
+const SHARE = 0.2213
+const PER_WATT = 0.08degC / 1W
+const LIMIT = 85degC
+
+agent Chip {
+  state: observed.steady
+  intent: aligned.focused
+  tick: 10s
+
+  // `late` says how old what the sensor shows is on average. The runtime then works out what
+  // can really be there, from the readings and from what the agent did itself.
+  sense chip: temperature in 0degC..120degC give or take 0.32degC late 9.4s drift 0.15degC
+  sense air: temperature in 0degC..45degC give or take 0.32degC late 9.4s drift 0.5degC
+  sense demand: power in 0W..700W
+  start when chip <= 80degC
+
+  // Every `requires` holds for all that can be there. The less is known, the less is allowed.
+  action run(power: power in 60W..700W)
+    requires chip + SHARE * (air + PER_WATT * power - chip) <= LIMIT - 0.15degC
+  {
+    chip += SHARE * (air + PER_WATT * power - chip)
+  }
+  reflex idle {
+    chip += SHARE * (air + PER_WATT * 60W - chip)
+  }
+  fallback idle
+
+  perceive work {
+    when demand >= 60W { intend run(about demand) }
+  }
+
+  // The chip itself, and not what the thermometer shows.
+  invariant cool { assert chip <= LIMIT }
+}
