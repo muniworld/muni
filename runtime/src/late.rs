@@ -239,21 +239,23 @@ mod tests {
 
     #[test]
     fn corners_say_how_far_it_can_have_moved() {
-        let (wide, mut seed) = (1000, 7u64);
+        let mut seed = 7u64;
         let mut random = |n: i64| {
             seed = seed.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407);
             (seed >> 33) as i64 % n
         };
         for kind in 0..40 {
+            // The last kind gets faster all the time, so that every tick is a corner.
+            let faster = kind % 4 == 3;
+            let wide = if faster { 10_000 } else { 1000 };
             let mut m = Moves::at_rest(Some(Rat::ZERO), Rat::int(wide)).unwrap();
             let mut moves = vec![];
             for tick in 0..90 {
-                // The last kind gets faster all the time, so that every tick is a corner.
-                let net = if kind % 4 == 3 { tick / 2 } else { random(21) - 10 - kind % 4 };
+                let net = if faster { tick } else { random(21) - 10 - kind % 4 };
                 let peak = net.max(0) + random(3);
                 moves.push((net, peak));
                 m.tick(Rat::int(net), Rat::int(peak)).unwrap();
-                for late in [1, 5, 12, 50, 200] {
+                for late in [1, 5, 12, 50, 200, 320] {
                     let (found, real) = (m.since(Rat::new(late, 4).unwrap()).unwrap().to_f64(), tried(&moves, late as f64 / 4.0, wide as f64));
                     assert!(found >= real - 1e-9, "{kind} {tick} {late}: {found} is less than {real}");
                     assert!(moves.len() > CORNERS || found <= real + 1e-3, "{kind} {tick} {late}: {found} is more than {real}");
