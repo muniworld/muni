@@ -1,6 +1,6 @@
 # RFC 0017: What can still be there
 
-Status: proposed
+Status: accepted, implemented in the version after 0.3.3
 
 ## Problem
 
@@ -74,7 +74,7 @@ A missing reading is then no broken assumption by itself, but only for quantitie
 
 ## What was tried
 
-Nothing of this is implemented. These are simulations with the rules written by hand, and not proofs.
+Before anything was implemented, these were simulations with the rules written by hand, and not proofs.
 
 **The chip**, 200 runs of 100 minutes with an AI that always asks for full power. Each cell says in how many runs the chip got hotter than 85 degC, and the average power:
 
@@ -101,7 +101,19 @@ Fixed room costs more power and still breaks the rule. With a sensor that follow
 - The sensor that stops moving is the row that this proposal does not change. Only the second sensor does.
 - A sensor that shows what was there 300 ms ago was tried as well, and as proposed there were no broken runs either.
 
-`late` is an error in this place today, so no program changes its meaning.
+`late` was an error in this place, so no program changes its meaning.
+
+With the implementation:
+
+- 240 random programs with two late sensors, errors, effects that depend on what is there, and fallbacks that nobody knows to be allowed. The 158 that were proved ran in 32 worlds each, which share no code with the runtime. They mix earlier moments in the way that hides most, and in half of them a quarter of the readings never came. At every tick, what was there was within what the runtime thought possible, every promise held, and there was no false alarm.
+- This found two mistakes on the way. Where the runtime shortened what it remembers about old ticks, it could take a distance for a little smaller than it can be.
+- A reading also has to be allowed to be as old as the moment right before a tick began, because something can change at the very beginning of a tick. So at the start, 300 ms with ticks of 100 ms count as four times the `drift`.
+- [`examples/chip.muni`](../examples/chip.muni) is the chip with the platinum thermometer.
+
+## Decided while it was implemented
+
+- **What counts at the start.** Only the `drift` has moved the quantity. If a direction of it has no limit, everything is possible in that direction, and an agent that needs to know more does not start. Nobody has to promise that the sensor was still.
+- **Cues and goals** use the middle too, like `when`.
 
 ## Alternatives
 
@@ -114,4 +126,3 @@ Fixed room costs more power and still breaks the rule. With a sensor that follow
 
 - **Should missing readings be bridged for every quantity, and not only for those with `late`?** It would be simpler to explain, and it would change what existing programs do.
 - **Should an agent be able to do something in order to know more**, such as to slow down until the two numbers are close again? It could ask how far apart they are.
-- **What counts at the start?** Before the first tick the agent did nothing, so only the `drift` can have moved the quantity. If a direction of it has no limit, the sensor has to have been still for a while, and somebody has to promise that.

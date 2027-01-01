@@ -101,6 +101,7 @@ agent Greenhouse {
 | :--- | :--- |
 | Constant, outside the agent | `const LIMIT = 30degC` |
 | Measured quantity | `sense name: type in low..high drift amount` |
+| A sensor that is not exact, or slow | `sense name: type in low..high give or take error late time drift amount` |
 | Own quantity | `var name: type in low..high = start` |
 | Condition for starting | `start when a >= 1m and b <= 0.5` |
 | Fixed response | `reflex name requires condition { changes }` |

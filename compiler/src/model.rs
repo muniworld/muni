@@ -82,9 +82,29 @@ pub struct Quantity {
     pub range: Option<(Rat, Rat)>,
     /// How far a reading can be off, in either direction. Zero for a `var`.
     pub error: Rat,
+    /// How old what a sensor shows is on average, in ticks. `None` if it follows at once.
+    pub late: Option<Rat>,
     /// More limits on the drift, each only in some situations.
     pub limits: Vec<Limit>,
     pub span: Span,
+}
+
+impl Quantity {
+    /// How far below and above the first reading it can be, if the sensor is late. Before
+    /// the agent starts only the drift moves it.
+    pub fn at_rest(&self) -> Option<(Rat, Rat)> {
+        let (Some(late), Some((lo, hi)), Kind::Sense { drift }) = (self.late, self.range, &self.kind) else {
+            return Some((Rat::ZERO, Rat::ZERO));
+        };
+        let wide = hi.sub(lo)?;
+        let far = |d: Option<Rat>| match d {
+            _ if late.is_zero() => Some(self.error),
+            Some(d) => d.mul(late.add(Rat::ONE)?)?.add(self.error),
+            None => Some(wide),
+        };
+        let d = drift.unwrap_or(Drift { up: None, down: None });
+        Some((far(d.down)?, far(d.up)?))
+    }
 }
 
 /// A drift that applies only where all conditions were true at the beginning of the tick.
@@ -712,7 +732,7 @@ impl Cx<'_> {
                         }
                         fallbacks.push(names);
                     }
-                    Item::Sense { name, ty, range, error, drift } => {
+                    Item::Sense { name, ty, range, error, late, drift } => {
                         let dim = self.ty(ty)?;
                         let range = Some(self.range(range, dim)?);
                         // Several limits without a condition all apply, so the tightest counts.
@@ -737,6 +757,10 @@ impl Cx<'_> {
                             })?,
                         };
                         self.add_quantity(name, dim, Kind::Sense { drift: always }, range, error)?;
+                        let late = late.as_ref().map(|l| self.age(l)).transpose()?;
+                        if let Some(q) = self.quantities.last_mut() {
+                            q.late = late;
+                        }
                     }
                     Item::Var { name, ty, range, init } => {
                         let dim = self.ty(ty)?;
@@ -970,8 +994,24 @@ impl Cx<'_> {
         if self.quantities.iter().any(|q| q.name == n.text) || self.consts.contains_key(&n.text) {
             return Err(duplicate(n));
         }
-        self.quantities.push(Quantity { name: n.text.clone(), dim, kind, range, error, limits: vec![], span: n.span });
+        self.quantities.push(Quantity { name: n.text.clone(), dim, kind, range, error, late: None, limits: vec![], span: n.span });
         Ok(())
+    }
+
+    /// How late a sensor is, in ticks.
+    fn age(&self, late: &ast::Expr) -> R<Rat> {
+        let (span, time) = (late.span(), units::type_named("time").unwrap_or(RATIO));
+        let age = self.constant_of(late, time)?;
+        if age.is_neg() {
+            return Err(Diagnostic::error(span, "how late a sensor is cannot be negative"));
+        }
+        if age.is_zero() {
+            return Ok(age);
+        }
+        let Some((tick, _)) = self.consts.get("tick") else {
+            return Err(Diagnostic::error(span, "nothing says how many ticks this is").help("say how long a tick is, as in `tick: 100ms`"));
+        };
+        age.div(*tick).ok_or_else(|| overflow(span))
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -1033,6 +1073,15 @@ impl Cx<'_> {
             expect_dim(v.dim, q.dim, e.value.span())?;
             let sign = Rat::int(if e.op == EffectOp::Sub { -1 } else { 1 });
             let value = v.lin.scale(sign).ok_or_else(|| overflow(e.value.span()))?;
+            // What the world does depends on what is there. What the agent does cannot.
+            let late = value.terms.keys().find_map(|v| match v {
+                Var::Now(i) => Some(&self.quantities[*i]).filter(|q| q.late.is_some()),
+                _ => None,
+            });
+            if let (Some(late), Kind::Var { .. }) = (late, &self.quantities[target].kind) {
+                return Err(Diagnostic::error(e.value.span(), format!("`{}` is late, so nobody knows which number this is", late.name))
+                    .help("make the amount a parameter, as in `action run(power: power in 0W..700W) requires ...`, and ask for it with `intend run(about ...)`"));
+            }
             out.push(Effect { target, set: e.op == EffectOp::Set, value });
         }
         Ok(Action { name: name.text.clone(), intent, params: self.params.clone(), requires, effects: out, span })

@@ -27,7 +27,7 @@ Then each action gets one answer, which repeats its `id`:
 | `tick` | The length of a tick in seconds. Missing if the agent does not declare one |
 | `senses` | What the agent wants to know, with the unit that `values` and `expected` use, and the declared range |
 | `args` | The parameters of the action, in the unit that values of their [type](language.md#numbers-units-and-types) are shown in |
-| `expected` | How the action is declared to change what is sensed. Often this is all that a simulator needs |
+| `expected` | How the action is declared to change what is sensed. Often this is all that a simulator needs. If the change depends on something whose sensor is [`late`](language.md#quantities), it is worked out for the middle of what can be there, so a simulator should work it out itself |
 | `values` | What is sensed after the action was carried out and one tick has passed |
 
 The members of a [team](language.md#teams) act at the same time, so they share one message. Its names say which member is meant, and `expected` already adds up what they do to the same thing:

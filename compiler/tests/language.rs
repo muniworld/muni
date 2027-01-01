@@ -10,6 +10,7 @@ const HEAT_PUMP: &str = include_str!("../../examples/heat_pump.muni");
 const KETTLE: &str = include_str!("../../examples/kettle.muni");
 const FANS: &str = include_str!("../../examples/fans.muni");
 const BALANCE: &str = include_str!("../../examples/balance.muni");
+const CHIP: &str = include_str!("../../examples/chip.muni");
 const FOLLOWER: &str = include_str!("../../examples/follower.muni");
 const COMPANION: &str = include_str!("../../examples/companion.muni");
 const REJECTED: &str = include_str!("../../examples/rejected.muni");
@@ -72,7 +73,7 @@ fn rejects(from: &str, to: &str, expected: &str) {
 #[test]
 fn examples_behave_as_documented() {
     assert!(check(BASE).is_proved(), "{}", messages(BASE));
-    for src in [OBSERVER, GRIPPER, COMPANION, ROOM, BATTERY, TANK, CART, HEAT_PUMP, KETTLE, FANS, FOLLOWER, BALANCE] {
+    for src in [OBSERVER, GRIPPER, COMPANION, ROOM, BATTERY, TANK, CART, HEAT_PUMP, KETTLE, FANS, FOLLOWER, BALANCE, CHIP] {
         assert!(check(src).is_proved(), "{}", messages(src));
         assert!(check(src).diagnostics.is_empty(), "{}", messages(src));
     }
@@ -990,6 +991,66 @@ fn mistakes_with_errors_are_explained() {
     }
     let text = messages(&tiny("var x: ratio in 0..5 give or take 1 = 0"));
     assert!(text.contains("found `give`"), "{text}");
+}
+
+fn mistakes_about(sense: &str) -> String {
+    messages(&format!(
+        "agent A {{ state: observed.seeing intent: aligned.careful tick: 100ms
+           sense gap: length in 0m..5m {sense}
+           start when gap >= 1m
+           reflex back {{ gap += 10cm }}
+           action walk(v: speed in -1m/s..1m/s) requires gap - v * tick >= 53cm {{ gap -= v * tick }}
+           fallback back
+           invariant far {{ assert gap >= 50cm }} }}"
+    ))
+}
+
+#[test]
+fn a_sensor_can_be_late() {
+    // The runtime asks for everything that can be there, so the proof needs no more room.
+    for sense in ["late 300ms drift 3cm", "give or take 2cm late 300ms drift 3cm", "late 0s drift 3cm", "late 3 * tick drift 3cm"] {
+        assert_eq!(mistakes_about(sense), "", "{sense}");
+    }
+    for (sense, expected) in [
+        ("late 300ms drift 4cm", "cannot prove that `gap >= 50cm` holds after `walk`"),
+        ("late -1s drift 3cm", "how late a sensor is cannot be negative"),
+        ("late 3cm drift 3cm", "expected time, found length"),
+        ("late 300ms give or take 2cm drift 3cm", "write how far a reading can be off before how late it is"),
+        ("drift 3cm late 300ms", "write how long a sensor takes before the `drift`"),
+        ("late 1s late 1s drift 3cm", "said once"),
+    ] {
+        let text = mistakes_about(sense);
+        assert!(text.contains(expected), "{sense}: expected `{expected}` in:\n{text}");
+    }
+    let report = check(&tiny("sense x: ratio in 0..5 late 1s drift 1"));
+    assert!(!report.is_proved() && messages(&tiny("sense x: ratio in 0..5 late 1s drift 1")).contains("say how long a tick is"));
+    // Nobody reserved the word.
+    assert!(check(&tiny("sense late: ratio in 0..5 late 0s drift 1")).is_proved());
+    // An amount that follows from it would be a guess, but what the world does is not.
+    let late = |line: &str| messages(&tiny(&format!("sense x: ratio in 0..5 late 0s drift 1 var seen: ratio in 0..9 = 0 {line}")));
+    assert!(late("action note { seen = x }").contains("`x` is late, so nobody knows which number this is"));
+    assert_eq!(late("action halve { x -= x / 2 }"), "");
+}
+
+/// If nobody knows which reflex is allowed, the last one runs, so it always has to be.
+#[test]
+fn the_last_fallback_is_for_what_nobody_knows() {
+    let order = |late: &str, last: &str| {
+        format!("agent A {{ state: observed.seeing intent: aligned.careful
+           sense x: ratio in 0..100 {late} drift 1
+           sense y: ratio in 0..100 drift 1
+           start when x >= 40
+           reflex up requires x <= 30 {{ x += 5 }}
+           reflex down requires {last} {{ x -= 5 }}
+           fallback up else down
+           invariant i {{ assert x >= 20 }} }}")
+    };
+    assert!(check(&order("", "x >= 30")).is_proved());
+    let text = messages(&order("late 0s", "x >= 30"));
+    assert!(text.contains("there are situations in which no fallback is allowed") && text.contains("then the last one runs"), "{text}");
+    // Conditions about other quantities still count.
+    let other = order("late 0s", "y >= 30 and x >= 0").replace("x <= 30", "y <= 30").replace("x -= 5", "").replace("late 0s drift 1", "late 0s drift 0");
+    assert!(check(&other).is_proved(), "{}", messages(&other));
 }
 
 /// An agent that only its fallback can get stuck still gets the warning.

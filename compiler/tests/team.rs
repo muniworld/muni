@@ -162,6 +162,8 @@ fn a_linked_sensor_can_be_off() {
     let other = &two[..two.find("team").unwrap()];
     let two = format!("{}{}", other.replace("agent Cart", "agent Other").replace("take 0.2m", "take 0.1m"), two.replace("right: Cart", "right: Other"));
     assert!(errors(&two).contains("write the same `give or take` in each agent"), "{}", errors(&two));
+    let late = two.replace("take 0.1m", "take 0.2m").replacen("take 0.2m", "take 0.2m late 0s", 1);
+    assert!(errors(&late).contains("are not equally late"), "{}", errors(&late));
     // What a member owns is known exactly, even if the other one only reads it.
     let garage = GARAGE.replace("sense neighbor.draw: current in 0A..16A", "sense neighbor.draw: current in 0A..16A give or take 1A");
     assert_ne!(garage, GARAGE);
