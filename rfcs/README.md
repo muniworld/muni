@@ -20,6 +20,7 @@ An RFC records a decision about Muni and the reasons for it. The [`spec/`](../sp
 | [0014](0014-as-much-as-is-allowed.md) | As much as is allowed | accepted, implemented in the version after 0.3.3 |
 | [0015](0015-what-a-reading-says.md) | What a reading says | accepted in part: `give or take` and `is sensed` are implemented in the version after 0.3.3 |
 | [0016](0016-what-was-done-and-what-came-of-it.md) | What was done, and what came of it | accepted, implemented in the version after 0.3.3 |
+| [0017](0017-what-can-still-be-there.md) | What can still be there | proposed |
 
 ## When to write one
 
