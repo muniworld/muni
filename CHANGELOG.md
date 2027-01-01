@@ -7,7 +7,7 @@ The rules for what may change are in [RFC 0004](rfcs/0004-versions-and-compatibi
 No changes to the language.
 
 - [A guide for coding AIs](spec/writing-muni.md): a complete program, the rules, common mistakes with their messages, and what to do when a proof fails.
-- [Web pages](https://muniworld.org/) about the language, with the manual and the examples, which can be read without running scripts.
+- [Web pages](https://muniworld.org/) about the language, with the manual and the examples, which can be read without running scripts. The first page opens with the silent old man of [the story](docs/story.md): try to make him talk, and then try to make a robot bump into a person.
 - `muni check` shows the mistakes of several items at once, and says what to write instead for the mistakes that are made most, such as `state: assessing`, `assert a >= 0 and a <= 1` or a number without a unit. They come from programs that AI models wrote after reading one page about Muni.
 
 Rust: `parser::parse` and `lexer::lex` return a list of messages instead of one.
