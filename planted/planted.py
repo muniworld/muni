@@ -128,6 +128,13 @@ MISTAKES = [
     ("run: the start conditions are not checked", RUN, "agent.start.iter().find(|c| !holds(c, &values, &[]))", "agent.start.iter().find(|_| false)"),
     ("run: rounding ignores the invariants", RUN, "all(|(now, was)| *now || !was)", "all(|_| true)"),
     ("run: a member that sees trouble is alone with it", RUN_TEAM, "invariants_hold && records.iter().all(|r| r.breaches.is_empty() && r.invariants_hold)", "invariants_hold"),
+    ("experience: what was broken is counted with the rest", "runtime/src/experience.rs", "        if alone(&e) {\n            self.lines", "        if false {\n            self.lines"),
+    ("experience: what was broken is rounded", "runtime/src/experience.rs", "        if !alone(&e) {", "        if true {"),
+    ("experience: a broken result is not seen", "runtime/src/experience.rs", "!e.noticed.is_empty() || !e.result.noticed.is_empty()", "!e.noticed.is_empty()"),
+    ("experience: runs are joined together", "runtime/src/experience.rs", "        self.before = None;\n    }\n\n    /// Takes the next tick of an agent.", "    }\n\n    /// Takes the next tick of an agent."),
+    ("experience: a missing reading has a value", "runtime/src/experience.rs", "(!r.missing.contains(name)).then_some(*v)", "Some(*v)"),
+    ("experience: a small gap counts as met", "runtime/src/experience.rs", "gap.ceil()", "gap.round()"),
+    ("experience: unknown lines are lost", "runtime/src/experience.rs", "Err(_) => self.lines.push(Line::Other(line)),", "Err(_) => {}"),
 ]
 
 
