@@ -1185,28 +1185,35 @@ fn a_reading_may_move_by_the_drift_and_twice_the_error() {
 /// really stands for.
 #[test]
 fn rounding_leaves_no_promise_to_the_error_of_a_sensor() {
-    let src = "agent R { state: observed.seeing intent: aligned.careful
-        sense x: ratio in 0..9 give or take 1 drift 0
-        var seen: ratio in 0..9 = 0
-        var third: ratio in 0..9 = 0
-        start when x >= 1
-        reflex note { seen = x - x / 9 third = x / 3 }
-        fallback note
-        invariant close { assert seen <= x + 1 } }";
-    let report = check(src);
-    assert!(report.is_proved(), "{:?}", report.diagnostics);
-    /// What is there is one less than what is shown, and the third of it has no end.
-    struct High;
-    impl World for High {
-        fn sense(&mut self, _: &str) -> Option<Rat> {
-            Rat::new(10_000_000_000_001, 3_000_000_000_000)
+    for (claim, up) in [("3 * seen >= x - 1", true), ("3 * seen <= x + 1", false)] {
+        let src = format!("agent R {{ state: observed.seeing intent: aligned.careful
+            sense x: ratio in 0..9 give or take 1 drift 0
+            var seen: ratio in 0..9 = 0
+            var noted: ratio in 0..1 = 0
+            reflex note requires noted == 0 {{ seen = x / 3 noted = 1 }}
+            reflex keep {{}}
+            fallback note else keep
+            invariant close {{ assert {claim} when noted == 1 }} }}");
+        let report = check(&src);
+        assert!(report.is_proved(), "{:?}", report.diagnostics);
+        /// A third of this has no short form. What is there can be one more or one less.
+        struct Long;
+        let shown = Rat::new(10_000_000_000_001, 3_000_000_000_000).unwrap();
+        impl World for Long {
+            fn sense(&mut self, _: &str) -> Option<Rat> {
+                Rat::new(10_000_000_000_001, 3_000_000_000_000)
+            }
+            fn act(&mut self, _: &Command) {}
         }
-        fn act(&mut self, _: &Command) {}
-    }
-    let mut ex = Executor::start(&report, None, &mut High).unwrap();
-    for _ in 0..50 {
-        ex.step(&mut High, &mut ReferenceLayer).unwrap();
-        assert!(ex.values()[1].to_f64() <= 10.0 / 3.0 + 1e-9);
+        let third = shown.div(Rat::int(3)).unwrap();
+        let mut ex = Executor::start(&report, None, &mut Long).unwrap();
+        ex.step(&mut Long, &mut ReferenceLayer).unwrap();
+        assert_eq!(ex.values()[1], third);
+        ex.step(&mut Long, &mut ReferenceLayer).unwrap();
+        let short = ex.values()[1];
+        assert!(short.denom() <= 1_000_000_000, "{short:?}");
+        let order = short.checked_cmp(third).unwrap();
+        assert!(if up { order.is_gt() } else { order.is_lt() }, "{claim}: {short:?}");
     }
 }
 
