@@ -1,0 +1,45 @@
+// A robot that walks with somebody, one metre behind.
+//
+// The further away they are, the faster it wants to go. `about` takes as much of that
+// as the `requires` allows, so close to them it slows down instead of giving up, and
+// when they come towards it, it makes room.
+agent Follower {
+  state: observed.touching
+  intent: aligned.gentle
+  tick: 100ms
+
+  // They walk at up to 1 m/s, in either direction.
+  sense distance(self, human): length in 0m..5m drift 1m/s * tick
+  sense human.hand: ratio in 0..1 drift 10%
+
+  start when distance(self, human) >= 70cm
+
+  reflex step_back: reflex.release {
+    distance(self, human) += 15cm
+  }
+  action walk(pace: speed in -1m/s..1.2m/s)
+    requires distance(self, human) - pace * tick >= 60cm
+  {
+    distance(self, human) -= pace * tick
+  }
+
+  fallback step_back
+
+  perceive company {
+    when human.hand is sensed with "reaches out for an arm" {
+      intend walk(about (distance(self, human) - 70cm) / 1s)
+    }
+    when distance(self, human) >= 0m {
+      intend walk(about (distance(self, human) - 1m) / 0.5s)
+    }
+  }
+
+  invariant never_too_close {
+    assert distance(self, human) >= 50cm
+  }
+
+  goal together {
+    prefer distance(self, human) >= 90cm
+    prefer distance(self, human) <= 110cm
+  }
+}

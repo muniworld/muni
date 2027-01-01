@@ -152,12 +152,12 @@ impl<'a> Executor<'a> {
         let mut chosen: Option<(&Action, Vec<Rat>)> = None;
         for c in candidates {
             let action = &agent.actions[c.intend.action];
-            let args = arguments(action, c.intend, c.intensity);
+            let args = arguments(action, c.intend, c.intensity, values);
             let verdict = if !covered || (record.risk.is_some() && !action.is_reflex()) {
                 Verdict::HeldBack
             } else {
                 match args {
-                    Some(args) if action.requires.iter().all(|r| holds(r, values, &args)) => {
+                    Some(args) if allowed(action, values, &args) => {
                         if chosen.is_none() {
                             chosen = Some((action, args));
                             Verdict::Ran
@@ -331,10 +331,21 @@ impl<'a> Executor<'a> {
     }
 }
 
-/// Fixed arguments, or a point of the proven range picked by manner and intensity.
-fn arguments(action: &Action, intend: &Intend, intensity: f64) -> Option<Vec<Rat>> {
-    if let Some(args) = &intend.args {
-        return Some(args.clone());
+/// Whether the proof covers this action with these arguments. Wherever they come from,
+/// nothing runs without this check.
+fn allowed(action: &Action, values: &[Rat], args: &[Rat]) -> bool {
+    action.params.iter().zip(args).all(|(p, v)| within(*v, (p.lo, p.hi)))
+        && action.requires.iter().all(|r| holds(r, values, args))
+}
+
+/// What the program asks for, or a point of the proven range picked by manner and intensity.
+fn arguments(action: &Action, intend: &Intend, intensity: f64, values: &[Rat]) -> Option<Vec<Rat>> {
+    if let Some(wanted) = &intend.args {
+        let mut args: Vec<Rat> = wanted.iter().map(|e| eval(e, values, &[])).collect::<Option<_>>()?;
+        if let Some(i) = intend.about.filter(|_| !allowed(action, values, &args)) {
+            args[i] = nearest(action, values, &args, i)?;
+        }
+        return Some(args);
     }
     let t = Rat::new((unit(intensity) * 1000.0).round() as i128, 1000)?;
     let t = match intend.manner {
@@ -342,6 +353,35 @@ fn arguments(action: &Action, intend: &Intend, intensity: f64) -> Option<Vec<Rat
         Some(m) => t.add(Rat::int(m.third()))?.div(Rat::int(3))?,
     };
     action.params.iter().map(|p| p.lo.add(p.hi.sub(p.lo)?.mul(t)?)).collect()
+}
+
+/// The value of argument `i` that is nearest to the wanted one and may be allowed.
+/// Every `requires` is a line, so it is a lower or an upper limit for one argument.
+fn nearest(action: &Action, values: &[Rat], args: &[Rat], i: usize) -> Option<Rat> {
+    use muni_compiler::linear::Rel;
+    let param = &action.params[i];
+    let (mut lo, mut hi) = (param.lo, param.hi);
+    for c in &action.requires {
+        let Some(slope) = c.atom.expr.terms.get(&Var::Param(i)).copied() else { continue };
+        // `slope * x + rest` has to be at least zero, or zero.
+        let rest = eval(&c.atom.expr, values, args)?.sub(slope.mul(args[i])?)?;
+        let limit = rest.neg().div(slope)?;
+        if (slope.is_pos() || c.atom.rel == Rel::Eq) && limit.checked_cmp(lo)?.is_gt() {
+            lo = limit;
+        }
+        if (slope.is_neg() || c.atom.rel == Rel::Eq) && limit.checked_cmp(hi)?.is_lt() {
+            hi = limit;
+        }
+    }
+    if lo.checked_cmp(hi)?.is_gt() {
+        return None;
+    }
+    let value = clamp(args[i], (lo, hi))?;
+    if value.denom() <= LONG {
+        return Some(value);
+    }
+    // A short number right beside it, if there is one on the inside.
+    Some(neighbours(value).into_iter().flatten().find(|v| within(*v, (lo, hi))).unwrap_or(value))
 }
 
 /// Forces a number from an untrusted source into 0 to 1. NaN becomes 0.

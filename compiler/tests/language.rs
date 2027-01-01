@@ -9,6 +9,7 @@ const BATTERY: &str = include_str!("../../examples/battery.muni");
 const HEAT_PUMP: &str = include_str!("../../examples/heat_pump.muni");
 const KETTLE: &str = include_str!("../../examples/kettle.muni");
 const FANS: &str = include_str!("../../examples/fans.muni");
+const FOLLOWER: &str = include_str!("../../examples/follower.muni");
 const COMPANION: &str = include_str!("../../examples/companion.muni");
 const REJECTED: &str = include_str!("../../examples/rejected.muni");
 
@@ -70,7 +71,7 @@ fn rejects(from: &str, to: &str, expected: &str) {
 #[test]
 fn examples_behave_as_documented() {
     assert!(check(BASE).is_proved(), "{}", messages(BASE));
-    for src in [OBSERVER, GRIPPER, COMPANION, ROOM, BATTERY, TANK, CART, HEAT_PUMP, KETTLE, FANS] {
+    for src in [OBSERVER, GRIPPER, COMPANION, ROOM, BATTERY, TANK, CART, HEAT_PUMP, KETTLE, FANS, FOLLOWER] {
         assert!(check(src).is_proved(), "{}", messages(src));
         assert!(check(src).diagnostics.is_empty(), "{}", messages(src));
     }
@@ -840,4 +841,65 @@ agent Two {
     let types = "agent A {\n  state: observed.seeing\n  intent: aligned.careful\n  var a: length = 1\n  var b: m = 1m\n  var c: time = 1m\n  reflex off { }\n  fallback off\n}";
     assert_eq!(lines(types), [4, 5, 6], "{:?}", said(types));
     assert!(said(&"const\n".repeat(50)).len() <= 8);
+}
+
+/// `about` in front of a value, and amounts that are worked out from what is sensed.
+#[test]
+fn a_rule_can_ask_for_as_much_as_is_allowed() {
+    let walks = |intend: &str| {
+        let agent = tiny(&format!(
+            "tick: 100ms sense gap: length in 0m..5m drift 0cm
+             var pace: speed in -1m/s..1m/s = 0m/s
+             start when gap >= 60cm
+             action walk(v: speed in -1m/s..1m/s) requires gap - v * tick >= 55cm {{ gap -= v * tick pace = v }}
+             action creep(v: speed in 0m/s..1m/s, more: speed in 0m/s..1m/s)
+               requires gap >= 2m and v + more < 1m/s {{ gap -= (v + more) * tick }}
+             perceive p {{ when gap >= 60cm {{ intend {intend} }} }}
+             invariant far {{ assert gap >= 50cm }}"
+        ));
+        format!("const PACE = 1m/s\nconst about = 1m/s\n{agent}")
+    };
+    let good = [
+        "walk(about 1m/s)",
+        "walk(about 9m/s)",
+        "walk(about PACE)",
+        "walk(about (-1m/s))",
+        "walk(about (gap - 1m) / 1s)",
+        "walk(about pace + 1cm/s)",
+        "walk((gap - 1m) / 1s)",
+        "walk(pace)",
+        // The name of a constant, also right behind the word.
+        "walk(about)",
+        "walk(about -1m/s)",
+        "walk(about - 2 * about)",
+        "walk(about about)",
+        "creep(pace, 1cm/s)",
+    ];
+    for intend in good {
+        let report = check(&walks(intend));
+        assert!(report.is_proved() && report.diagnostics.is_empty(), "{intend}: {:?}", report.diagnostics);
+    }
+    let bad = [
+        ("walk(about gap)", "expected speed, found length"),
+        ("walk(gap)", "expected speed, found length"),
+        ("walk(about pace * gap / 1m)", "cannot multiply two changing values"),
+        ("walk(about v)", "unknown name `v`"),
+        ("walk(9m/s)", "`about 9m/s` takes the nearest value that is allowed"),
+        ("walk(-9m/s)", "`about (-9m/s)` takes the nearest value that is allowed"),
+        ("creep(0m/s, about 1m/s)", "has no nearest value that is allowed"),
+        ("creep(about 0m/s, 1m/s)", "write `<=` or `>=` in the `requires` of `creep`"),
+        ("creep(about 0m/s, about 1m/s)", "only one amount can be `about` a value"),
+        ("gently.walk(about 1m/s)", "give either a manner or exact amounts, not both"),
+    ];
+    for (intend, expected) in bad {
+        let text = messages(&walks(intend));
+        assert!(text.contains(expected), "{intend}: expected `{expected}` in:\n{text}");
+    }
+    for intend in ["walk(1m/s + gap / 1s)", "creep(pace + gap / 1s, 0m/s)"] {
+        let text = messages(&walks(intend));
+        assert!(text.contains("can never run") && text.contains("what this rule asks for"), "{intend}: {text}");
+    }
+    // The same in a part.
+    let part = PARTS.replace("intend near(step / 2)", "intend near(about gap(self, what) / 2 - least)");
+    assert!(check(&part).is_proved(), "{}", messages(&part));
 }

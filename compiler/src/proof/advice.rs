@@ -117,20 +117,20 @@ fn rules(agent: &Agent, diags: &mut Vec<Diagnostic>) -> Option<()> {
         for intend in &rule.intends {
             let action = &agent.actions[intend.action];
             let mut p = with(&here, &action.requires);
-            match &intend.args {
-                None => p.atoms.extend(atoms_of_params(action)?),
-                Some(args) => {
-                    for (i, v) in args.iter().enumerate() {
-                        p.atoms.push(Atom::eq(&Lin::var(Var::Param(i)), &Lin::constant(*v))?);
-                    }
-                }
+            p.atoms.extend(atoms_of_params(action)?);
+            let args = intend.args.as_deref().unwrap_or_default();
+            for (i, v) in args.iter().enumerate().filter(|(i, _)| intend.about != Some(*i)) {
+                p.atoms.push(Atom::eq(&Lin::var(Var::Param(i)), v)?);
             }
             // An action that can never run at all has its own warning.
             if impossible(&p) && !impossible(&with(&always, &action.requires)) {
-                diags.push(
-                    Diagnostic::warning(when[0].span, format!("`{}` can never run when this is true", action.name))
-                        .help(format!("the `requires` of `{}` contradicts the conditions of this rule", action.name)),
-                );
+                let name = &action.name;
+                let why = if args.iter().all(Lin::is_constant) {
+                    format!("the `requires` of `{name}` contradicts the conditions of this rule")
+                } else {
+                    format!("what this rule asks for is never in the range of `{name}`, or its `requires` is false")
+                };
+                diags.push(Diagnostic::warning(when[0].span, format!("`{name}` can never run when this is true")).help(why));
             }
         }
     }

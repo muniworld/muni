@@ -871,9 +871,18 @@ impl Parser<'_> {
         } else {
             (None, first)
         };
+        let mut about = None;
         let args = if self.eat("(") {
             let mut v = vec![];
             while !self.at(")") {
+                if self.at_about() {
+                    let span = self.bump().1;
+                    if about.is_some() {
+                        return Err(Diagnostic::error(span, "only one amount can be `about` a value")
+                            .help("say exactly what the others are, so that it is clear which one gives way"));
+                    }
+                    about = Some((v.len(), span));
+                }
                 v.push(self.expr()?);
                 if !self.eat(",") {
                     break;
@@ -885,6 +894,12 @@ impl Parser<'_> {
         } else {
             None
         };
-        Ok(Intend { manner, action, args })
+        Ok(Intend { manner, action, args, about })
+    }
+    /// `about` is only special in front of a value. It stays free as a name, so
+    /// `about - 1m` still means a constant that is called `about`.
+    fn at_about(&self) -> bool {
+        let next = self.toks.get(self.pos + 1).map(|t| &t.0);
+        self.at_word("about") && matches!(next, Some(Tok::Number(..) | Tok::Sym("(") | Tok::Ident(_)))
     }
 }

@@ -123,6 +123,8 @@ pub struct Intend {
     pub manner: Option<Name>,
     pub action: Name,
     pub args: Option<Vec<Expr>>,
+    /// The argument that says `about`, and where the word is.
+    pub about: Option<(usize, Span)>,
 }
 
 #[derive(Clone, Debug)]

@@ -208,6 +208,7 @@ impl Values {
             manner: i.manner.as_ref().map(|n| self.plain(n)),
             action: self.plain(&i.action),
             args: i.args.as_ref().map(|a| a.iter().map(|e| self.expr(e)).collect()),
+            about: i.about.map(|(n, span)| (n, self.span(span))),
         };
         When {
             triggers: w.triggers.iter().map(trigger).collect(),
