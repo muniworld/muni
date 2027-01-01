@@ -120,8 +120,8 @@ Each of these is the program above with one thing changed, and the message that 
 
 | Instead of | Write | Message | Why |
 | :--- | :--- | :--- | :--- |
-| `state: assessing` | `state: observed.assessing` | ``expected `.`, found `intent` `` | A state has two parts. The message points at the next line |
-| `intent: careful` | `intent: aligned.careful` | ``expected `.`, found `tick` `` | The same |
+| `state: assessing` | `state: observed.assessing` | ``expected two parts such as `observed.assessing`, found `assessing` `` | A state has two parts |
+| `intent: careful` | `intent: aligned.careful` | ``expected two parts such as `aligned.careful`, found `careful` `` | The same |
 | `tick: 1min;` | `tick: 1min` | ``unexpected character `;` `` | Nothing ends with a semicolon |
 | `tick: 60` | `tick: 1min` | `expected time, found ratio` | A number without a unit is a `ratio` |
 | `assert air >= 10` | `assert air >= 10degC` | `expected temperature, found ratio` | The same |
