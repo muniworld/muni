@@ -13,6 +13,7 @@ const BATTERY: &str = include_str!("../../examples/battery.muni");
 const HEAT_PUMP: &str = include_str!("../../examples/heat_pump.muni");
 const KETTLE: &str = include_str!("../../examples/kettle.muni");
 const FANS: &str = include_str!("../../examples/fans.muni");
+const FOLLOWER: &str = include_str!("../../examples/follower.muni");
 const COMPANION: &str = include_str!("../../examples/companion.muni");
 
 /// Answers with whatever is most likely to cause trouble.
@@ -67,7 +68,7 @@ fn assert_safe(records: &[TickRecord], src: &str) {
 
 #[test]
 fn a_hostile_intuition_layer_cannot_break_the_invariants() {
-    for src in [OBSERVER, GRIPPER, COMPANION, ROOM, BATTERY, TANK, CART, HEAT_PUMP, KETTLE, FANS] {
+    for src in [OBSERVER, GRIPPER, COMPANION, ROOM, BATTERY, TANK, CART, HEAT_PUMP, KETTLE, FANS, FOLLOWER] {
         let report = check(src);
         for seed in 0..30 {
             for d in [Disturbance::Random, Disturbance::Worst, Disturbance::None] {
@@ -863,4 +864,126 @@ fn accepted_random_orders_are_safe() {
         }
     }
     assert!(accepted > 40 && rejected > 40, "unbalanced: {accepted} accepted, {rejected} rejected");
+}
+
+/// Compares `about` with a search through all values, which is written without exact
+/// numbers of the compiler: everything here is a multiple of 1/120.
+#[test]
+fn about_takes_the_nearest_allowed_value() {
+    const PARTS: i64 = 120;
+    let mut rng = Hostile(14);
+    let (mut exact, mut moved, mut nothing) = (0, 0, 0);
+    for _ in 0..3000 {
+        let mut n = |lo: i64, hi: i64| lo + (rng.next() % (hi - lo + 1) as u64) as i64;
+        let (lo, a, b) = (n(-9, 5), n(-20, 20), n(-9, 9));
+        let hi = lo + n(0, 9);
+        // `c * v + d * w + e * a` compared with `k`.
+        let lines: Vec<_> = (0..n(0, 3)).map(|_| (n(-5, 5), n(-5, 5), n(-2, 2), n(0, 20), n(-40, 40))).collect();
+        let (slope, plus, by, half) = (n(-2, 2), n(-9, 9), n(1, 4), n(-5, 5));
+        let sign = |op: i64| ["==", "<=", ">="][if op == 0 { 0 } else { 1 + op as usize % 2 }];
+        let requires: Vec<_> =
+            lines.iter().map(|(c, d, e, op, k)| format!("v * {c} + w * {d} + a * {e} {} {k}", sign(*op))).collect();
+        let src = format!(
+            "agent N {{ state: observed.seeing intent: aligned.careful
+               var a: ratio = {a}  var b: ratio = {b}
+               reflex stop {{}} fallback stop
+               action go(w: ratio in -4..4, v: ratio in {lo}..{hi}) {} {} {{ a = 0 }}
+               action other {{}}
+               perceive p {{ when a >= -20 {{ intend go((b + {half}) / 2, about (a * {slope} + {plus}) / {by}) intend other }} }} }}",
+            if requires.is_empty() { "" } else { "requires" },
+            requires.join(" and ")
+        );
+        let report = check(&src);
+        assert!(report.is_proved(), "{:?}\n{src}", report.diagnostics);
+        let w = (b + half) * PARTS / 2;
+        let wanted = (a * slope + plus) * PARTS / by;
+        let allowed = |v: &i64| {
+            w.abs() <= 4 * PARTS
+                && lines.iter().all(|(c, d, e, op, k)| {
+                    let (left, right) = (c * v + d * w + e * a * PARTS, k * PARTS);
+                    match sign(*op) {
+                        "==" => left == right,
+                        "<=" => left <= right,
+                        _ => left >= right,
+                    }
+                })
+        };
+        let best = (lo * PARTS..=hi * PARTS).filter(allowed).min_by_key(|v| (v - wanted).abs());
+        let r = &run(&report, Disturbance::None, 0, 1, &mut ReferenceLayer)[0];
+        match best {
+            None => {
+                nothing += 1;
+                assert_eq!(r.action, "other", "{src}");
+            }
+            Some(v) => {
+                *(if v == wanted { &mut exact } else { &mut moved }) += 1;
+                assert_eq!(r.action, "go", "{src}");
+                assert!((r.args["v"] * PARTS as f64 - v as f64).abs() < 1e-6, "{v}/{PARTS}: {:?}\n{src}", r.args);
+            }
+        }
+    }
+    assert!(exact > 200 && moved > 300 && nothing > 300, "unbalanced: {exact} {moved} {nothing}");
+}
+
+/// The nearest value can have more digits than fit. It is moved to the inside.
+#[test]
+fn about_takes_short_numbers() {
+    for (sign, wanted, limit) in [("<=", 1, 0.31), (">=", 0, 0.31)] {
+        let src = format!(
+            "agent L {{ state: observed.seeing intent: aligned.careful
+               var x: ratio in 0..1 = 0
+               reflex stop {{}} fallback stop
+               action to(at: ratio in 0..1) requires at * 1.0000000000007 {sign} {limit} {{ x = at }}
+               perceive p {{ when x >= 0 {{ intend to(about {wanted}) }} }} }}"
+        );
+        let report = check(&src);
+        let agent = &report.program.as_ref().unwrap().agents[0];
+        let mut world = Heard(vec![], SimWorld::new(agent, Disturbance::None, 0).unwrap());
+        let mut ex = Executor::start(&report, None, &mut world).unwrap();
+        let r = ex.step(&mut world, &mut ReferenceLayer).unwrap();
+        let at = world.0[0].args[0].1;
+        assert!(r.action == "to" && (at.to_f64() - limit).abs() < 2e-9 && at.denom() <= 1_000_000_000, "{at:?} {r:?}");
+    }
+}
+
+/// Remembers every command.
+struct Heard(Vec<Command>, SimWorld);
+impl World for Heard {
+    fn sense(&mut self, q: &str) -> Option<Rat> {
+        self.1.sense(q)
+    }
+    fn act(&mut self, c: &Command) {
+        self.0.push(c.clone());
+        self.1.act(c);
+    }
+}
+
+/// A wish that comes from a sensor, for many ticks: the promises hold and the distance is kept.
+#[test]
+fn about_keeps_a_distance_without_breaking_a_promise() {
+    let source = |wish: &str| {
+        format!(
+            "agent W {{ state: observed.seeing intent: aligned.careful tick: 0.1s
+               sense gap: length in 0m..5m drift 3cm
+               start when gap >= 60cm
+               reflex back {{ gap += 5cm }} fallback back
+               action walk(v: speed in -1m/s..1m/s) requires gap - v * tick >= 55cm {{ gap -= v * tick }}
+               perceive p {{ when gap >= 0m {{ intend walk({wish}) }} }}
+               invariant far {{ assert gap >= 50cm }} }}"
+        )
+    };
+    for (wish, fallbacks) in [("about (gap - 56cm) / tick", false), ("(gap - 54cm) / tick", true)] {
+        let src = source(wish);
+        let report = check(&src);
+        assert!(report.is_proved(), "{:?}", report.diagnostics);
+        for seed in 0..20 {
+            for d in [Disturbance::Worst, Disturbance::Random] {
+                let records = run(&report, d, seed, 400, &mut Hostile(seed + 1));
+                assert_safe(&records, &src);
+                assert_eq!(records.iter().any(|r| r.fallback), fallbacks, "{src}");
+                let late = &records[300..];
+                assert!(fallbacks || late.iter().all(|r| r.values["gap"] < 0.61), "{late:#?}");
+            }
+        }
+    }
 }

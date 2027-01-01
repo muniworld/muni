@@ -167,6 +167,10 @@ These need version 0.3.3 of the compiler. `muni --version` tells you which one y
 - `relation gauges { assume a - b <= 1Nm }` says how sensed quantities belong together.
 - `assert size(left at 0deg + right at 120deg) <= 17A` limits what results when waves meet.
 
+This one needs the version after 0.3.3:
+
+- `intend walk(about (gap - 1m) / 1s)` runs with the allowed value nearest to what is asked for. Use it instead of a list of smaller and smaller numbers. If only negative values are allowed, the nearest one is negative, so give each direction its own action if that would be wrong. The `requires` has to compare that parameter with `<=` or `>=`.
+
 ## Before you hand it over
 
 - `muni check` says `proved`, and you have run it. If you could not run it, say that the program is unchecked.

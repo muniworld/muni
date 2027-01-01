@@ -165,6 +165,27 @@ perceive environment {
 - Conditions are joined with `and`.
 - `gently`, `calmly` and `firmly` limit the intuition layer to the lower, middle or upper third of every parameter's range. Without a manner it has the whole range. With exact amounts it has no choice.
 
+An amount can also be worked out from constants, sensed quantities and `var`s, and `about` asks for the allowed value that is nearest to it:
+
+```muni
+perceive company {
+  when distance(self, human) >= 0m {
+    intend walk(about (distance(self, human) - 1m) / 0.5s)
+  }
+}
+```
+
+- A value is allowed if it is in the range of its parameter and every `requires` of the action is true. So this robot walks as fast as it wants where it may, and slows down where `requires` leaves less.
+- "Nearest" goes in both directions. If an action needs at least 0.3 m/s, `walk(about 0m/s)` walks at 0.3 m/s. If no value is allowed, the next suggestion gets its turn.
+- The nearest value can also be one that nobody meant: if a robot with speeds from -1 m/s to 1 m/s may only go backwards, `walk(about 1m/s)` goes backwards. If that is not wanted, let the range begin at 0 m/s, or use one action for each direction.
+- Without `about` an amount means exactly what it says. If it is not allowed, the next suggestion gets its turn.
+- Only one amount of an `intend` can have `about`. The others are worked out first.
+- The `requires` has to use `<=` or `>=` for that parameter. Nothing is the largest number below 1, so after `<` there is no nearest value.
+- A nearest value with very many digits is moved by up to one billionth to the inside.
+- `about` is not a reserved word. It has this meaning only at the beginning of an amount and in front of a value. So `about -1m/s` is a subtraction from a constant with that name, and the nearest value to a negative one is `about (-1m/s)`.
+
+The proof does not depend on any of this: it covers every allowed value, whoever picks it. [`examples/follower.muni`](../examples/follower.muni) uses it, and [RFC 0014](../rfcs/0014-as-much-as-is-allowed.md) has the reasons.
+
 ### Symbols
 
 ```muni
@@ -322,5 +343,5 @@ This list is closed: programs and engines cannot add their own states. [RFC 0004
 1. Read every `sense` quantity, and check it against its range, the drift since the last tick and the relations.
 2. Find the rules whose conditions are true and whose cues match with at least `confidence`.
 3. Sort the suggestions by confidence. Conditions without a cue count as fully certain. Hand-written rules come before symbols, and otherwise the order in the file decides.
-4. Run the first suggestion whose `requires` is true. If the intuition layer reported a `risk` state, only reflexes are considered.
+4. Run the first suggestion whose amounts are in range and whose `requires` is true. Amounts with `about` are worked out here. If the intuition layer reported a `risk` state, only reflexes are considered.
 5. If nothing is left, or an assumption was broken, run the fallback: in each `fallback` line the first reflex whose `requires` is true. After a broken assumption there may be none, and then the last one runs. A condition about a quantity whose reading is missing or out of range counts as false.

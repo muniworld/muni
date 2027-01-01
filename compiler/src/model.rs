@@ -173,8 +173,10 @@ pub enum RuleTrigger {
 pub struct Intend {
     pub manner: Option<Manner>,
     pub action: usize,
-    /// Fixed arguments, or `None` if the intuition layer picks them.
-    pub args: Option<Vec<Rat>>,
+    /// What the program asks for, or `None` if the intuition layer picks it.
+    pub args: Option<Vec<Lin>>,
+    /// The argument that may be the nearest allowed value instead.
+    pub about: Option<usize>,
 }
 
 #[derive(Clone, Debug)]
@@ -1035,24 +1037,46 @@ impl Cx<'_> {
                         ));
                     }
                     let mut out = vec![];
-                    for (e, p) in args.iter().zip(&action.params) {
-                        let v = self.constant_of(e, p.dim)?;
+                    for (at, (e, p)) in args.iter().zip(&action.params).enumerate() {
+                        let t = self.expr(e)?;
+                        expect_dim(t.dim, p.dim, e.span())?;
+                        out.push(t.lin.clone());
+                        // Anything else is known only when it runs.
+                        if !t.lin.is_constant() || i.about.is_some_and(|a| a.0 == at) {
+                            continue;
+                        }
+                        let v = t.lin.constant;
                         let below = v.checked_cmp(p.lo).ok_or_else(|| overflow(e.span()))?.is_lt();
                         let above = v.checked_cmp(p.hi).ok_or_else(|| overflow(e.span()))?.is_gt();
                         if below || above {
                             return Err(Diagnostic::error(
                                 e.span(),
                                 format!("`{}` must be in {}..{}", p.name, p.dim.show(p.lo), p.dim.show(p.hi)),
-                            ));
+                            )
+                            .help(format!("`{}` takes the nearest value that is allowed", about(e))));
                         }
-                        out.push(v);
+                    }
+                    if let Some((at, span)) = i.about {
+                        let strict = |c: &&Condition| c.atom.rel == Rel::Gt && c.atom.expr.terms.contains_key(&Var::Param(at));
+                        if let Some(c) = action.requires.iter().find(strict) {
+                            return Err(Diagnostic::error(span, format!("`{}` has no nearest value that is allowed", c.text))
+                                .help(format!("write `<=` or `>=` in the `requires` of `{}`", action.name)));
+                        }
                     }
                     Some(out)
                 }
             };
-            intends.push(Intend { manner, action: index, args });
+            intends.push(Intend { manner, action: index, args, about: i.about.map(|a| a.0) });
         }
         Ok(Rule { source: source.into(), is_symbol, triggers, intends, span: w.span })
+    }
+}
+
+/// How to ask for the nearest allowed value. `about -1m` would be a subtraction.
+fn about(e: &ast::Expr) -> String {
+    match e {
+        ast::Expr::Number(..) | ast::Expr::Ref(_) => format!("about {e}"),
+        _ => format!("about ({e})"),
     }
 }
 

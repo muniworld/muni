@@ -1,6 +1,6 @@
 # RFC 0014: As much as is allowed
 
-Status: proposed
+Status: accepted, implemented in the version after 0.3.3
 
 ## Problem
 
@@ -74,13 +74,17 @@ The nearest value can have many digits. Then it is moved a little to the inside,
 
 ## What was tried
 
-Nothing of the new syntax is implemented yet. With the compiler of today:
+Before it was implemented, with the compiler of version 0.3.3:
 
 - The `walk` above is proved as it stands.
 - Both new forms are errors, so they are free to get a meaning.
-- In the program for the robot that walks beside a person, one action with a parameter took the place of the four. All invariants are still proved, and it has 161 lines instead of 191. Only the rule that says which speed it should want cannot be written yet.
+- In the program for the robot that walks beside a person, one action with a parameter took the place of the four. All invariants are still proved, and it has 161 lines instead of 191. Only the rule that says which speed it should want could not be written.
 
-When it is implemented, it should be measured whether that robot keeps its distance better.
+After it was implemented:
+
+- In 3,000 random programs, `about` gave the same value as a search through all values, which is a test now.
+- The robot that walks beside a person needs 174 lines instead of 191, and was simulated in 140 walks of five minutes within its design. It broke no rule, as before, and kept the distance that the person likes more often in all seven situations: from 89.4% to 90.9% of the time on a quiet walk, and from 17.9% to 27.4% in a crowded corridor.
+- The first try was worse than the old program. It had one action for both directions, and when somebody else stood in the way, only going backwards was allowed. So the nearest value to "forwards" was backwards, and the robot walked away from the person whom it should support. With one action for each direction it does what was meant. The manual warns about this.
 
 ## Alternatives
 
