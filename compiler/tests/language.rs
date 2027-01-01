@@ -729,3 +729,88 @@ fn waves_add_up_by_their_phase() {
         assert!(text.matches("cannot prove").count() <= 2, "{bad} says the same too often: {text}");
     }
 }
+
+/// What the message says to do. Each of these is a mistake that AI models made.
+#[test]
+fn common_mistakes_come_with_a_way_out() {
+    let mut missing = String::new();
+    for (wrong, help) in [
+        ("state: assessing", "write `observed.assessing`"),
+        ("state: flying", "write one of: observed.seeing"),
+        ("sense gap in 0m..5m", "as in `sense gap: length in ...`"),
+        ("sense gap in NEAR..FAR", "as in `sense gap: length in 0m..5m`"),
+        ("sense left (ratio in 0..60)", "as in `sense left: ratio in ...`"),
+        ("sense gap: length in 0m..5m drift up 1cm and down 1cm", "drift up 5cm down 2cm"),
+        ("sense gap: length in 0m..5m = 1m", "has no first value"),
+        ("sense gap: m in 0m..5m", "Its type is `length`"),
+        ("var x: length in 0m..5m", "needs a first value"),
+        ("var x: length in 0m..5m drift 1cm", "only a `sense` has a `drift`"),
+        ("var x: length in 0m..5m = 0", "write it with one, as in `1m`"),
+        ("start when a = 1", "`==` compares"),
+        ("start when a >= 1 or a <= 0", "there is no `or`"),
+        ("start when (a >= 1) and b >= 1", "parentheses are only for arithmetic"),
+        ("start when a", "two sides"),
+        ("start when a != 1", "the opposite comparison"),
+        ("reflex r requires gap is sensed with \"near\" { }", "only for a `when`"),
+        ("reflex r requires a >= 1 requires b >= 1 { }", "say `requires` once"),
+        ("reflex r { requires a >= 1 }", "before the `{`"),
+        ("reflex r requires true { }", "leave the condition out"),
+        ("reflex r { stop(1) }", "cannot call another action"),
+        ("reflex r else stop { }", "listed in one `fallback`"),
+        ("fallback r(1)", "without parentheses"),
+        ("invariant i { assert a >= 0 and a <= 1 }", "one `assert` for each"),
+        ("invariant i { assert 0 <= a <= 1 }", "two sides at a time"),
+        ("invariant i { assert abs(a - b) <= 1 }", "one comparison for each side"),
+        ("perceive p { when a is missing { intend r } }", "the last fallback runs by itself"),
+        ("perceive p { when a >= 1 { intent r } }", "the word is `intend`"),
+        ("invariant i { assert 1 <= 1 / W }", "write `/ 1W`"),
+        ("sense v: volume in 0 L..5L", "without a space, as in `1L`"),
+    ] {
+        let src = format!("agent A {{\n  state: observed.seeing\n  intent: aligned.careful\n  {wrong}\n  reflex off {{ }}\n  fallback off\n}}");
+        let text = messages(&src);
+        if !text.contains(help) {
+            missing.push_str(&format!("`{wrong}` needs `{help}`:\n{text}\n"));
+        }
+    }
+    assert!(missing.is_empty(), "{missing}");
+    let outside = messages("sense gap: length in 0m..5m");
+    assert!(outside.contains("inside `agent Name"), "{outside}");
+}
+
+/// One run shows the mistakes of several items, and none that only follow from another.
+#[test]
+fn several_mistakes_are_shown_at_once() {
+    let said = |src: &str| -> Vec<(usize, String)> {
+        let line = |d: &muni_compiler::Diagnostic| src[..d.span.start].matches('\n').count() + 1;
+        check(src).diagnostics.iter().map(|d| (line(d), d.message.clone())).collect()
+    };
+    let lines = |src: &str| said(src).iter().map(|s| s.0).collect::<Vec<_>>();
+    let src = "const A = 1m..2m
+agent One {
+  state: seeing
+  sense gap in 0m..5m
+  reflex off requires gap is missing {
+    x = 1
+  }
+  action go(by: length in 0m..1m)
+    requires gap >= 1m
+  { }
+  invariant i {
+    assert gap >= 0m and gap <= 1m
+  }
+}
+agent Two {
+  tick: 1s
+  intent: kind
+  fallback off()
+}";
+    assert_eq!(lines(src), [1, 3, 4, 5, 12, 17, 18], "{:?}", said(src));
+    // Without line breaks nothing says where the next item begins.
+    assert_eq!(said(&src.replace('\n', " ")).len(), 1);
+    // The same wrong unit on many lines is one mistake.
+    assert_eq!(lines("const A = 1dollar\nconst B = 2dollar\nconst C = 1ß"), [1, 3]);
+    // Wrong types are also collected, in the order of the file.
+    let types = "agent A {\n  state: observed.seeing\n  intent: aligned.careful\n  var a: length = 1\n  var b: m = 1m\n  var c: time = 1m\n  reflex off { }\n  fallback off\n}";
+    assert_eq!(lines(types), [4, 5, 6], "{:?}", said(types));
+    assert!(said(&"const\n".repeat(50)).len() <= 8);
+}

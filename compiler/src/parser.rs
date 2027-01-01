@@ -1,7 +1,8 @@
 use crate::ast::*;
 use crate::diag::{closest, Diagnostic, Span};
+use crate::intent::{Domain, IntentState};
 use crate::lexer::{lex, Tok};
-use crate::units::RATIO;
+use crate::units::{self, RATIO};
 
 type R<T> = Result<T, Diagnostic>;
 
@@ -9,6 +10,8 @@ const ITEMS: &[&str] = &[
     "state", "intent", "tick", "confidence", "sense", "var", "start", "action", "reflex",
     "fallback", "perceive", "symbol", "invariant", "goal", "guard", "use", "relation",
 ];
+const TOP: &[&str] = &["const", "agent", "part", "team"];
+const TOP_WANTED: &str = "`agent`, `team`, `part` or `const`";
 /// Items that belong to an agent and not to a part of it.
 const AGENT_ONLY: &[&str] = &["state", "intent", "tick", "confidence", "symbol", "use"];
 /// Words that cannot be used as the first part of a name.
@@ -17,37 +20,44 @@ const RESERVED: &[&str] = &[
     "fallback", "perceive", "symbol", "invariant", "goal", "when", "intend", "assert", "prefer",
     "requires", "and", "is", "in", "drift", "from", "guard", "part", "use",
 ];
+const COMPARISON: &str = "a comparison such as `>=`";
 /// Bounds recursion, so that hostile input cannot overflow the stack.
 const MAX_DEPTH: usize = 64;
 /// Bounds how many operators can be chained, for the same reason.
 const MAX_CHAIN: usize = 100;
+/// More messages than this at once help nobody.
+pub(crate) const MAX_ERRORS: usize = 8;
 
-pub fn parse(src: &str) -> R<File> {
-    let mut p = Parser { toks: lex(src)?, pos: 0, depth: 0, in_assert: false };
+/// Parses a file. After a mistake it goes on with the next item, so that one run shows
+/// the mistakes of several items.
+pub fn parse(src: &str) -> Result<File, Vec<Diagnostic>> {
+    let mut p = Parser { src, toks: lex(src)?, pos: 0, depth: 0, in_assert: false, errors: vec![] };
     let mut file = File::default();
-    loop {
-        if p.at_word("const") {
-            p.bump();
-            let name = p.simple_name("a name for the constant")?;
-            let ty = if p.eat(":") { Some(p.simple_name("a type")?) } else { None };
-            p.expect("=")?;
-            file.consts.push(Const { name, ty, value: p.expr()? });
-        } else if p.at_word("agent") {
-            p.bump();
-            file.agents.push(p.agent()?);
-        } else if p.at_word("part") {
-            let start = p.bump().1;
-            let part = p.part(start)?;
-            file.parts.push(part);
-        } else if p.at_word("team") {
-            p.bump();
-            file.teams.push(p.team()?);
-        } else if *p.peek() == Tok::Eof {
-            return Ok(file);
-        } else {
-            return Err(p.unexpected("`agent`, `team`, `part` or `const`"));
+    while *p.peek() != Tok::Eof {
+        let start = p.pos;
+        if let Err(e) = p.top(&mut file) {
+            p.errors.push(e);
+            p.skip_from(start, TOP);
+        }
+        if p.errors.len() >= MAX_ERRORS {
+            break;
         }
     }
+    p.errors.truncate(MAX_ERRORS);
+    if p.errors.is_empty() { Ok(file) } else { Err(p.errors) }
+}
+
+fn example(domain: Domain) -> &'static str {
+    match domain {
+        Domain::Observed => "observed.assessing",
+        Domain::Reflex => "reflex.hold",
+        _ => "aligned.careful",
+    }
+}
+/// `observed.seeing, observed.hearing` and so on.
+fn states(domain: Domain) -> String {
+    let all = IntentState::all().filter(|s| s.domain() == domain);
+    all.map(|s| s.to_string()).collect::<Vec<_>>().join(", ")
 }
 
 /// Whether a name can start with this word.
@@ -55,15 +65,102 @@ fn is_free_name(t: &Tok) -> bool {
     matches!(t, Tok::Ident(w) if !RESERVED.contains(&w.as_str()))
 }
 
-struct Parser {
+struct Parser<'a> {
+    src: &'a str,
     toks: Vec<(Tok, Span)>,
     pos: usize,
     depth: usize,
     /// Only invariants look back. Anywhere else `last` is a name like any other.
     in_assert: bool,
+    errors: Vec<Diagnostic>,
 }
 
-impl Parser {
+impl Parser<'_> {
+    /// One `const`, `agent`, `part` or `team`.
+    fn top(&mut self, file: &mut File) -> R<()> {
+        if self.eat_word("const") {
+            let name = self.simple_name("a name for the constant")?;
+            let ty = if self.eat(":") { Some(self.simple_name("a type")?) } else { None };
+            self.expect("=")?;
+            let value = self.expr()?;
+            if self.at("..") {
+                return Err(self.unexpected(TOP_WANTED)
+                    .help("a constant is one value. Write two constants, and the range where it is used"));
+            }
+            file.consts.push(Const { name, ty, value });
+        } else if self.eat_word("agent") {
+            file.agents.push(self.agent()?);
+        } else if self.at_word("part") {
+            let start = self.bump().1;
+            let part = self.part(start)?;
+            file.parts.push(part);
+        } else if self.eat_word("team") {
+            file.teams.push(self.team()?);
+        } else {
+            let d = self.unexpected(TOP_WANTED);
+            let inside = matches!(self.peek(), Tok::Ident(w) if ITEMS.contains(&w.as_str()));
+            return Err(if inside && d.help.is_none() {
+                d.help("this belongs inside `agent Name { ... }`. Look for a missing `agent`, or for a `}` that comes too early")
+            } else {
+                d
+            });
+        }
+        Ok(())
+    }
+
+    /// The column of a token that is the first on its line.
+    fn first_on_line(&self, at: usize) -> Option<usize> {
+        let start = self.toks[at].1.start;
+        let from = if at == 0 { 0 } else { self.toks[at - 1].1.end };
+        let line = self.src[from..start].rfind('\n').map(|i| from + i + 1);
+        line.or((at == 0).then_some(0)).map(|line| start - line)
+    }
+    /// Goes on after a mistake in the item that began at `start`: with the next line that is
+    /// not further in than the item and that begins with one of `words`, or with a `}` that
+    /// is further out.
+    fn skip_from(&mut self, start: usize, words: &[&str]) {
+        (self.depth, self.in_assert) = (0, false);
+        let column = (0..=start).rev().find_map(|i| self.first_on_line(i)).unwrap_or(0);
+        self.pos = self.pos.max(start + 1).min(self.toks.len() - 1);
+        while *self.peek() != Tok::Eof {
+            if let Some(c) = self.first_on_line(self.pos) {
+                let is_item = matches!(self.peek(), Tok::Ident(w) if words.contains(&w.as_str()));
+                if c <= column && is_item || c < column && self.at("}") {
+                    return;
+                }
+            }
+            self.bump();
+        }
+    }
+    /// The items up to a `}`.
+    fn items(&mut self, one: fn(&mut Self) -> R<Item>) -> R<Vec<(Item, Span)>> {
+        let mut items = vec![];
+        let before = self.errors.len();
+        while !self.at("}") {
+            let (start, from) = (self.span(), self.pos);
+            match one(self) {
+                Ok(item) => items.push((item, start.to(self.prev_span()))),
+                Err(e) => {
+                    self.errors.push(e);
+                    if *self.peek() == Tok::Eof || self.errors.len() >= MAX_ERRORS {
+                        self.pos = self.toks.len() - 1;
+                        return Ok(items);
+                    }
+                    self.skip_from(from, ITEMS);
+                }
+            }
+            // The missing `}` at the end would be a result of the mistake above.
+            if *self.peek() == Tok::Eof && self.errors.len() > before {
+                return Ok(items);
+            }
+        }
+        Ok(items)
+    }
+    /// The `}` of an agent or a part. After a mistake the file may have ended.
+    fn close(&mut self) -> R<Span> {
+        if *self.peek() == Tok::Eof && !self.errors.is_empty() { Ok(self.span()) } else { self.expect("}") }
+    }
+
     fn peek(&self) -> &Tok {
         &self.toks[self.pos].0
     }
@@ -106,7 +203,43 @@ impl Parser {
         if after_last && is_free_name(self.peek()) {
             return d.help("`last` goes back one tick, and it can only be used in an `invariant`");
         }
-        d
+        match self.hint(wanted) {
+            Some(h) => d.help(h),
+            None => d,
+        }
+    }
+    /// What people and models who know other languages often mean here.
+    fn hint(&self, wanted: &str) -> Option<String> {
+        let prev = &self.toks[self.pos.saturating_sub(1)].0;
+        let compares = wanted == COMPARISON;
+        Some(match self.peek() {
+            Tok::Ident(w) if matches!(prev, Tok::Number(_, RATIO)) && units::unit(w).is_some() => {
+                format!("a unit follows its number without a space, as in `1{w}`")
+            }
+            Tok::Ident(w) if w == "or" => {
+                "there is no `or`. Write one `action`, `reflex`, `when` or `assert` for each case".into()
+            }
+            Tok::Ident(w) if w == "not" => "there is no `not`. Write the opposite comparison, such as `<` for `>=`".into(),
+            Tok::Ident(w) if w == "is" && compares => {
+                "`is sensed with \"...\"` is only for a `when` in `perceive`. Here compare numbers, as in `gap >= 2m`. If a reading is missing, the last fallback runs by itself".into()
+            }
+            Tok::Sym("=") if compares => "`==` compares. `=` only sets a `var` in an action".into(),
+            Tok::Ident(w) if w == "requires" && wanted == "`{`" => "say `requires` once, and join its conditions with `and`".into(),
+            Tok::Ident(w) if w == "requires" && wanted == "a quantity" => "`requires` comes before the `{`".into(),
+            Tok::Ident(w) if w == "missing" => "if a reading is missing, the last fallback runs by itself".into(),
+            Tok::Ident(w) if w == "intent" && wanted == "`intend`" => "the word is `intend`".into(),
+            Tok::Ident(w) if w == "and" && wanted == "`intend`" => "write one `intend` after the other, without `and`".into(),
+            Tok::Ident(w) if w == "and" && wanted == "`assert`" => "write one `assert` for each claim".into(),
+            Tok::Sym(">=" | "<=" | ">" | "<" | "==") if wanted == "`assert`" => "compare two sides at a time, with one `assert` for each".into(),
+            _ if compares && matches!(prev, Tok::Ident(w) if w == "true") => {
+                "leave the condition out if it is always true".into()
+            }
+            _ if compares => "a condition has two sides, as in `gap >= 2m`".into(),
+            Tok::Sym(">=" | "<=" | ">" | "<" | "==") if wanted == "`)`" => {
+                "parentheses are only for arithmetic. Write conditions without them, and join them with `and`".into()
+            }
+            _ => return None,
+        })
     }
     fn expect(&mut self, sym: &str) -> R<Span> {
         if self.at(sym) {
@@ -134,7 +267,8 @@ impl Parser {
     }
     fn simple_name(&mut self, wanted: &str) -> R<Name> {
         if matches!(self.peek(), Tok::Ident(s) if RESERVED.contains(&s.as_str())) {
-            return Err(self.unexpected(wanted).help("this word is reserved, so pick another name"));
+            let d = self.unexpected(wanted);
+            return Err(if d.help.is_some() { d } else { d.help("this word is reserved, so pick another name") });
         }
         self.word(wanted)
     }
@@ -151,6 +285,11 @@ impl Parser {
     /// A quantity: `human.stress` or `distance(self, human)`.
     fn quantity(&mut self) -> R<Name> {
         let mut n = self.path("a quantity")?;
+        let function = ["abs", "min", "max"].contains(&n.text.as_str());
+        if function && self.at("(") && !self.names_follow() {
+            return Err(Diagnostic::error(n.span, format!("there is no function `{}`", n.text))
+                .help("write one comparison for each side, as in `assert x <= 5m` and `assert x >= -5m`"));
+        }
         if self.eat("(") {
             let mut parts = vec![];
             while !self.at(")") {
@@ -166,8 +305,16 @@ impl Parser {
         Ok(n)
     }
     /// `aligned.careful`. `reflex` is also a keyword, so this accepts any word.
-    fn intent_state(&mut self) -> R<Name> {
+    fn intent_state(&mut self, domain: Domain) -> R<Name> {
         let a = self.word("an intent such as `aligned.careful`")?;
+        if !self.at(".") {
+            let known = IntentState::all().find(|s| s.name() == a.text);
+            let d = Diagnostic::error(a.span, format!("expected two parts such as `{}`, found `{}`", example(domain), a.text));
+            return Err(match known {
+                Some(s) => d.help(format!("write `{s}`")),
+                None => d.help(format!("write one of: {}", states(domain))),
+            });
+        }
         self.expect(".")?;
         let b = self.word("a state name")?;
         Ok(Name { text: format!("{}.{}", a.text, b.text), span: a.span.to(b.span) })
@@ -196,6 +343,15 @@ impl Parser {
             (up, down) = (Some(both.clone()), Some(both));
         }
         let when = if self.eat_word("when") { self.compares()? } else { vec![] };
+        let ended = match self.peek() {
+            Tok::Ident(w) => w == "and" || w == "per",
+            Tok::Number(..) => true,
+            _ => false,
+        };
+        if ended {
+            return Err(self.unexpected("an agent item")
+                .help("write a drift as `drift 5cm`, `drift up 5cm` or `drift up 5cm down 2cm`"));
+        }
         Ok(Some(Drift { up, down, when, span: start.to(self.prev_span()) }))
     }
     fn at_direction(&self) -> bool {
@@ -279,6 +435,13 @@ impl Parser {
         Err(self.unexpected("a value"))
     }
 
+    /// Whether only names stand in the parentheses that begin after this token, as in
+    /// `distance(self, human)`.
+    fn names_follow(&self) -> bool {
+        let inside = self.toks[self.pos + 1..].iter().map(|t| &t.0).take_while(|t| **t != Tok::Sym(")"));
+        inside.take(MAX_CHAIN).all(|t| matches!(t, Tok::Ident(_) | Tok::Sym("." | ",")))
+    }
+
     /// `size(a, b)` is a name like `distance(self, human)`. Anything else in the
     /// parentheses was an error before `size` had a meaning.
     fn at_waves(&self) -> bool {
@@ -336,7 +499,7 @@ impl Parser {
             Tok::Sym("<=") => RelOp::Le,
             Tok::Sym("<") => RelOp::Lt,
             Tok::Sym("==") => RelOp::Eq,
-            _ => return Err(self.unexpected("a comparison such as `>=`")),
+            _ => return Err(self.unexpected(COMPARISON)),
         };
         self.bump();
         Ok(Compare { left, op, right: self.expr()?, text: None })
@@ -357,13 +520,8 @@ impl Parser {
     fn agent(&mut self) -> R<Agent> {
         let name = self.simple_name("a name for the agent")?;
         self.expect("{")?;
-        let mut items = vec![];
-        while !self.at("}") {
-            let start = self.span();
-            let item = self.item()?;
-            items.push((item, start.to(self.prev_span())));
-        }
-        let close = self.expect("}")?;
+        let items = self.items(Self::item)?;
+        let close = self.close()?;
         Ok(Agent { name, items, close })
     }
 
@@ -422,20 +580,46 @@ impl Parser {
             self.expect(")")?;
         }
         self.expect("{")?;
-        let mut items = vec![];
-        while !self.at("}") {
-            let start = self.span();
-            if let Some(w) = AGENT_ONLY.iter().find(|w| self.at_word(w)) {
-                return Err(Diagnostic::error(start, format!("a part cannot contain `{w}`"))
-                    .help("write it in the agent that uses the part"));
-            }
-            let item = self.item()?;
-            items.push((item, start.to(self.prev_span())));
-        }
-        let end = self.expect("}")?;
+        let items = self.items(Self::part_item)?;
+        let end = self.close()?;
         Ok(Part { name, params, items, span: start.to(end) })
     }
 
+    fn part_item(&mut self) -> R<Item> {
+        if let Some(w) = AGENT_ONLY.iter().find(|w| self.at_word(w)) {
+            return Err(Diagnostic::error(self.span(), format!("a part cannot contain `{w}`"))
+                .help("write it in the agent that uses the part"));
+        }
+        self.item()
+    }
+    /// How to declare this, with the type of the first number that follows.
+    fn declaration(&self, word: &str, name: &str) -> String {
+        let dim = self.toks[self.pos..].iter().take(4).find_map(|(t, _)| match t {
+            Tok::Number(_, dim) => Some(*dim),
+            _ => None,
+        });
+        let first = if word == "var" { " = 0m" } else { "" };
+        match units::type_names().find(|t| dim.is_some() && units::type_named(t) == dim) {
+            Some(t) => format!("say what it measures, as in `{word} {name}: {t} in ...`"),
+            None => format!("say what it measures, as in `{word} {name}: length in 0m..5m{first}`"),
+        }
+    }
+    /// The name in a `sense` or a `var`.
+    fn declared(&mut self, word: &str) -> R<Name> {
+        let first = self.peek().clone();
+        let bracket = matches!(self.toks.get(self.pos + 1), Some((Tok::Sym("("), _)));
+        self.quantity().map_err(|e| match first {
+            Tok::Ident(name) if bracket => e.help(self.declaration(word, &name)),
+            _ => e,
+        })
+    }
+    fn quantity_type(&mut self, word: &str, name: &Name) -> R<Name> {
+        if !self.at(":") {
+            return Err(self.unexpected("`:`").help(self.declaration(word, &name.text)));
+        }
+        self.expect(":")?;
+        self.simple_name("a type such as `length`")
+    }
     fn item(&mut self) -> R<Item> {
         let start = self.span();
         let Tok::Ident(word) = self.peek().clone() else {
@@ -443,6 +627,9 @@ impl Parser {
         };
         if !ITEMS.contains(&word.as_str()) {
             let d = self.unexpected("an agent item");
+            if d.help.is_some() {
+                return Err(d);
+            }
             return Err(match closest(&word, ITEMS.iter().copied()) {
                 Some(c) => d.help(format!("did you mean `{c}`?")),
                 None => d.help(format!("an agent can contain: {}", ITEMS.join(", "))),
@@ -452,7 +639,7 @@ impl Parser {
         Ok(match word.as_str() {
             "state" | "intent" => {
                 self.expect(":")?;
-                let n = self.intent_state()?;
+                let n = self.intent_state(if word == "state" { Domain::Observed } else { Domain::Aligned })?;
                 if word == "state" { Item::State(n) } else { Item::Intent(n) }
             }
             "tick" => {
@@ -464,22 +651,30 @@ impl Parser {
                 Item::Confidence(self.expr()?)
             }
             "sense" => {
-                let name = self.quantity()?;
-                self.expect(":")?;
-                let ty = self.simple_name("a type such as `length`")?;
+                let name = self.declared(&word)?;
+                let ty = self.quantity_type(&word, &name)?;
                 self.expect_word("in")?;
                 let range = self.range()?;
                 let mut drift = vec![];
                 while let Some(d) = self.drift()? {
                     drift.push(d);
                 }
+                if self.at("=") {
+                    return Err(self.unexpected("an agent item or `}`")
+                        .help("a `sense` is measured, so it has no first value. Write `start when` for what is true at the beginning"));
+                }
                 Item::Sense { name, ty, range, drift }
             }
             "var" => {
-                let name = self.quantity()?;
-                self.expect(":")?;
-                let ty = self.simple_name("a type such as `length`")?;
+                let name = self.declared(&word)?;
+                let ty = self.quantity_type(&word, &name)?;
                 let range = if self.eat_word("in") { Some(self.range()?) } else { None };
+                if self.at_word("drift") {
+                    return Err(self.unexpected("`=`").help("only a `sense` has a `drift`. A `var` changes only when an action changes it"));
+                }
+                if !self.at("=") {
+                    return Err(self.unexpected("`=`").help("a `var` needs a first value at the end, as in `= 0`"));
+                }
                 self.expect("=")?;
                 Item::Var { name, ty, range, init: self.expr()? }
             }
@@ -520,17 +715,27 @@ impl Parser {
                     }
                     self.expect(")")?;
                 }
-                let intent = if self.eat(":") { Some(self.intent_state()?) } else { None };
+                let intent = if self.eat(":") {
+                    Some(self.intent_state(if word == "reflex" { Domain::Reflex } else { Domain::Aligned })?)
+                } else { None };
                 let requires = if self.eat_word("requires") { self.compares()? } else { vec![] };
+                if self.at_word("else") {
+                    return Err(self.unexpected("`{`").help("what runs next is listed in one `fallback`, as in `fallback retreat else wait`"));
+                }
                 self.expect("{")?;
                 let mut effects = vec![];
                 while !self.at("}") {
-                    let target = self.quantity()?;
+                    let called = matches!(self.toks.get(self.pos + 1), Some((Tok::Sym("("), _)));
+                    let only_changes = "an action changes quantities, as in `speed -= 1m/s`. It cannot call another action";
+                    let target = self.quantity().map_err(|e| if called { e.help(only_changes) } else { e })?;
                     let op = match self.peek() {
                         Tok::Sym("=") => EffectOp::Set,
                         Tok::Sym("+=") => EffectOp::Add,
                         Tok::Sym("-=") => EffectOp::Sub,
-                        _ => return Err(self.unexpected("`=`, `+=` or `-=`")),
+                        _ => {
+                            let d = self.unexpected("`=`, `+=` or `-=`");
+                            return Err(if called { d.help(only_changes) } else { d });
+                        }
                     };
                     self.bump();
                     effects.push(Effect { target, op, value: self.expr()? });
@@ -543,6 +748,10 @@ impl Parser {
                 // No item starts with `else`, so it does not have to be reserved.
                 while self.eat_word("else") {
                     names.push(self.simple_name("the name of a reflex")?);
+                }
+                if self.at("(") {
+                    return Err(self.unexpected("an agent item or `}`")
+                        .help("a `fallback` only names reflexes, without parentheses, as in `fallback retreat else wait`"));
                 }
                 Item::Fallback(names)
             }

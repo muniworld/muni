@@ -287,6 +287,10 @@ impl Cx<'_> {
     fn ty(&self, n: &Name) -> R<Dim> {
         units::type_named(&n.text).ok_or_else(|| {
             let d = Diagnostic::error(n.span, format!("unknown type `{}`", n.text));
+            let of_unit = units::unit(&n.text).and_then(|(_, dim)| units::type_names().find(|t| units::type_named(t) == Some(dim)));
+            if let Some(t) = of_unit {
+                return d.help(format!("`{}` is a unit. Its type is `{t}`", n.text));
+            }
             match closest(&n.text, units::type_names()) {
                 Some(c) => d.help(format!("did you mean `{c}`?")),
                 None => d.help(format!("the types are: {}", units::type_names().collect::<Vec<_>>().join(", "))),
@@ -304,6 +308,9 @@ impl Cx<'_> {
             .chain(self.consts.keys().map(String::as_str));
         let d = Diagnostic::error(n.span, format!("unknown name `{}`", n.text));
         match closest(&n.text, names) {
+            _ if units::unit(&n.text).is_some() => d.help(format!(
+                "`{0}` is a unit, and a unit belongs to a number, as in `1{0}`. To divide by it, write `/ 1{0}`", n.text
+            )),
             _ if n.text == "tick" => d.help("say how long a tick is, as in `tick: 100ms`"),
             Some(c) => d.help(format!("did you mean `{c}`?")),
             None => d.help("declare it with `sense`, `var` or `const` first"),
@@ -631,61 +638,71 @@ impl Cx<'_> {
         }
         let items = parts::expand(a, parts, |e| self.constant(e))?;
         for (item, span) in &items {
-            let twice = |set: bool, what: &str| {
-                if set { Err(Diagnostic::error(*span, format!("`{what}` is defined twice"))) } else { Ok(()) }
-            };
-            match item {
-                Item::State(n) => {
-                    twice(state.is_some(), "state")?;
-                    state = Some(intent_in(n, Domain::Observed, "an agent's state is what it perceives")?);
-                }
-                Item::Intent(n) => {
-                    twice(intent.is_some(), "intent")?;
-                    intent = Some(intent_in(n, Domain::Aligned, "an agent's intent must be constructive")?);
-                }
-                Item::Confidence(e) => {
-                    twice(confidence.is_some(), "confidence")?;
-                    let v = self.constant_of(e, RATIO)?;
-                    if v.is_neg() || Rat::ONE.sub(v).is_none_or(Rat::is_neg) {
-                        return Err(Diagnostic::error(e.span(), "confidence must be between 0 and 1"));
+            let mut declare = || -> R<()> {
+                let twice = |set: bool, what: &str| {
+                    if set { Err(Diagnostic::error(*span, format!("`{what}` is defined twice"))) } else { Ok(()) }
+                };
+                match item {
+                    Item::State(n) => {
+                        twice(state.is_some(), "state")?;
+                        state = Some(intent_in(n, Domain::Observed, "an agent's state is what it perceives")?);
                     }
-                    confidence = Some(v);
-                }
-                Item::Fallback(names) => {
-                    for (i, n) in names.iter().enumerate() {
-                        if fallbacks.iter().copied().flatten().chain(&names[..i]).any(|f| f.text == n.text) {
-                            return Err(duplicate(n));
+                    Item::Intent(n) => {
+                        twice(intent.is_some(), "intent")?;
+                        intent = Some(intent_in(n, Domain::Aligned, "an agent's intent must be constructive")?);
+                    }
+                    Item::Confidence(e) => {
+                        twice(confidence.is_some(), "confidence")?;
+                        let v = self.constant_of(e, RATIO)?;
+                        if v.is_neg() || Rat::ONE.sub(v).is_none_or(Rat::is_neg) {
+                            return Err(Diagnostic::error(e.span(), "confidence must be between 0 and 1"));
                         }
+                        confidence = Some(v);
                     }
-                    fallbacks.push(names);
-                }
-                Item::Sense { name, ty, range, drift } => {
-                    let dim = self.ty(ty)?;
-                    let range = Some(self.range(range, dim)?);
-                    // Several limits without a condition all apply, so the tightest counts.
-                    let mut always: Option<Drift> = None;
-                    for d in drift {
-                        let limit = if d.when.is_empty() { self.drift(d, dim)? } else { Drift { up: None, down: None } };
-                        let so_far = always.unwrap_or(Drift { up: None, down: None });
-                        let least = |a: Option<Rat>, b: Option<Rat>| match (a, b) {
-                            (Some(a), Some(b)) => a.checked_cmp(b).map(|o| Some(if o.is_le() { a } else { b })),
-                            (a, b) => Some(a.or(b)),
-                        };
-                        always = Some(Drift {
-                            up: least(so_far.up, limit.up).ok_or_else(|| overflow(d.span))?,
-                            down: least(so_far.down, limit.down).ok_or_else(|| overflow(d.span))?,
-                        });
+                    Item::Fallback(names) => {
+                        for (i, n) in names.iter().enumerate() {
+                            if fallbacks.iter().copied().flatten().chain(&names[..i]).any(|f| f.text == n.text) {
+                                return Err(duplicate(n));
+                            }
+                        }
+                        fallbacks.push(names);
                     }
-                    self.add_quantity(name, dim, Kind::Sense { drift: always }, range)?;
+                    Item::Sense { name, ty, range, drift } => {
+                        let dim = self.ty(ty)?;
+                        let range = Some(self.range(range, dim)?);
+                        // Several limits without a condition all apply, so the tightest counts.
+                        let mut always: Option<Drift> = None;
+                        for d in drift {
+                            let limit = if d.when.is_empty() { self.drift(d, dim)? } else { Drift { up: None, down: None } };
+                            let so_far = always.unwrap_or(Drift { up: None, down: None });
+                            let least = |a: Option<Rat>, b: Option<Rat>| match (a, b) {
+                                (Some(a), Some(b)) => a.checked_cmp(b).map(|o| Some(if o.is_le() { a } else { b })),
+                                (a, b) => Some(a.or(b)),
+                            };
+                            always = Some(Drift {
+                                up: least(so_far.up, limit.up).ok_or_else(|| overflow(d.span))?,
+                                down: least(so_far.down, limit.down).ok_or_else(|| overflow(d.span))?,
+                            });
+                        }
+                        self.add_quantity(name, dim, Kind::Sense { drift: always }, range)?;
+                    }
+                    Item::Var { name, ty, range, init } => {
+                        let dim = self.ty(ty)?;
+                        let range = range.as_ref().map(|r| self.range(r, dim)).transpose()?;
+                        let init = self.constant_of(init, dim)?;
+                        self.add_quantity(name, dim, Kind::Var { init }, range)?;
+                    }
+                    _ => {}
                 }
-                Item::Var { name, ty, range, init } => {
-                    let dim = self.ty(ty)?;
-                    let range = range.as_ref().map(|r| self.range(r, dim)).transpose()?;
-                    let init = self.constant_of(init, dim)?;
-                    self.add_quantity(name, dim, Kind::Var { init }, range)?;
-                }
-                _ => {}
+                Ok(())
+            };
+            if let Err(e) = declare() {
+                errors.push(e);
             }
+        }
+        // The caller adds the last one behind the others.
+        if let Some(last) = errors.pop() {
+            return Err(last);
         }
         // A limit can ask about a quantity that is declared later.
         for (item, _) in &items {
@@ -718,9 +735,9 @@ impl Cx<'_> {
                 }
             }
         }
-        if !errors.is_empty() {
+        if let Some(last) = errors.pop() {
             // Later messages would mostly repeat the ones above.
-            return Err(errors.remove(0));
+            return Err(last);
         }
 
         if fallbacks.is_empty() {
@@ -993,7 +1010,8 @@ impl Cx<'_> {
                 None => None,
                 Some(args) => {
                     if manner.is_some() {
-                        return Err(Diagnostic::error(i.action.span, "give either a manner or exact amounts, not both"));
+                        return Err(Diagnostic::error(i.action.span, "give either a manner or exact amounts, not both")
+                            .help(format!("write `{}()` with the manner, or leave the manner out", i.action.text)));
                     }
                     if args.len() != action.params.len() {
                         return Err(Diagnostic::error(
@@ -1037,7 +1055,12 @@ pub(crate) fn expect_dim(found: Dim, wanted: Dim, span: Span) -> R<()> {
     if found == wanted {
         Ok(())
     } else {
-        Err(Diagnostic::error(span, format!("expected {wanted}, found {found}")))
+        let d = Diagnostic::error(span, format!("expected {wanted}, found {found}"));
+        Err(match wanted.suffix() {
+            "" => d,
+            unit if found == RATIO => d.help(format!("a number without a unit is a `ratio`. For a {wanted} write it with one, as in `1{unit}`")),
+            _ => d,
+        })
     }
 }
 

@@ -1,4 +1,5 @@
 use crate::diag::{closest, Diagnostic, Span};
+use crate::parser::MAX_ERRORS;
 use crate::rational::Rat;
 use crate::units::{self, Dim};
 
@@ -29,7 +30,7 @@ const SYMBOLS: &[&str] = &[
     ">", "<",
 ];
 
-pub fn lex(src: &str) -> Result<Vec<(Tok, Span)>, Diagnostic> {
+pub fn lex(src: &str) -> Result<Vec<(Tok, Span)>, Vec<Diagnostic>> {
     let bytes = src.as_bytes();
     let run = |mut i: usize| {
         while i < bytes.len() && (bytes[i].is_ascii_alphanumeric() || bytes[i] == b'_') {
@@ -38,6 +39,13 @@ pub fn lex(src: &str) -> Result<Vec<(Tok, Span)>, Diagnostic> {
         i
     };
     let mut out = Vec::new();
+    // Each kind of mistake is shown once. A file often has the same one on many lines.
+    let mut errors: Vec<Diagnostic> = vec![];
+    let mut wrong = |d: Diagnostic| {
+        if errors.len() < MAX_ERRORS && !errors.iter().any(|e| e.message == d.message) {
+            errors.push(d);
+        }
+    };
     let mut i = 0;
     while i < bytes.len() {
         let start = i;
@@ -62,8 +70,10 @@ pub fn lex(src: &str) -> Result<Vec<(Tok, Span)>, Diagnostic> {
                 }
             }
             let span = Span { start, end: i };
-            let value = Rat::parse_decimal(&src[start..i])
-                .ok_or_else(|| Diagnostic::error(span, "this number is too large or too precise"))?;
+            let value = Rat::parse_decimal(&src[start..i]).unwrap_or_else(|| {
+                wrong(Diagnostic::error(span, "this number is too large or too precise"));
+                Rat::ZERO
+            });
             let unit_start = i;
             i = if bytes.get(i) == Some(&b'%') { i + 1 } else { run(i) };
             // `1m/s` is one unit, but `1m/x` is a division.
@@ -78,17 +88,23 @@ pub fn lex(src: &str) -> Result<Vec<(Tok, Span)>, Diagnostic> {
             } else {
                 let name = &src[unit_start..i];
                 let span = Span { start: unit_start, end: i };
-                let Some((scale, dim)) = units::unit(name) else {
-                    let d = Diagnostic::error(span, format!("unknown unit `{name}`"));
-                    return Err(match closest(name, units::unit_names()) {
-                        Some(c) => d.help(format!("did you mean `{c}`?")),
-                        None => d,
-                    });
-                };
-                let v = value
-                    .mul(scale)
-                    .ok_or_else(|| Diagnostic::error(span, "this number is too large"))?;
-                (v, dim)
+                match units::unit(name) {
+                    Some((scale, dim)) => match value.mul(scale) {
+                        Some(v) => (v, dim),
+                        None => {
+                            wrong(Diagnostic::error(span, "this number is too large"));
+                            (Rat::ZERO, dim)
+                        }
+                    },
+                    None => {
+                        let d = Diagnostic::error(span, format!("unknown unit `{name}`"));
+                        wrong(match closest(name, units::unit_names()) {
+                            Some(c) => d.help(format!("did you mean `{c}`?")),
+                            None => d.help("leave the unit out to count things: a number without one is a `ratio`"),
+                        });
+                        (value, units::RATIO)
+                    }
+                }
             };
             out.push((Tok::Number(value, dim), Span { start, end: i }));
             continue;
@@ -109,7 +125,9 @@ pub fn lex(src: &str) -> Result<Vec<(Tok, Span)>, Diagnostic> {
                 }
                 _ => {
                     let end = end.map_or(src.len(), |n| i + 1 + n);
-                    return Err(Diagnostic::error(Span { start, end }, "this text has no closing quote"));
+                    wrong(Diagnostic::error(Span { start, end }, "this text has no closing quote"));
+                    i = end;
+                    continue;
                 }
             }
         }
@@ -120,7 +138,19 @@ pub fn lex(src: &str) -> Result<Vec<(Tok, Span)>, Diagnostic> {
         }
         let ch = src[i..].chars().next().unwrap_or('?');
         let span = Span { start, end: start + ch.len_utf8() };
-        return Err(Diagnostic::error(span, format!("unexpected character `{ch}`")));
+        let d = Diagnostic::error(span, format!("unexpected character `{ch}`"));
+        wrong(match ch {
+            '!' => d.help("there is no `!`. Write the opposite comparison, such as `<` for `>=`"),
+            '&' => d.help("join conditions with the word `and`"),
+            '|' => d.help("there is no `or`. Write one `action`, `reflex`, `when` or `assert` for each case"),
+            ';' => d.help("nothing ends with a `;`"),
+            '°' => d.help("write the unit in plain letters, as in `20degC`"),
+            _ => d,
+        });
+        i = span.end;
+    }
+    if !errors.is_empty() {
+        return Err(errors);
     }
     out.push((Tok::Eof, Span { start: src.len(), end: src.len() }));
     Ok(out)
