@@ -38,9 +38,9 @@ A program can be proved and still not mean what you think. The compiler warns wh
 | an action or a rule can never run | Its conditions contradict each other, an invariant or a range |
 | a reflex can never have its turn | In its `fallback` line, one that is always allowed comes before it |
 | a goal can never be reached | It contradicts an invariant or a range |
-| an agent can get stuck | A condition that every action needs can become false for ever, and only the fallback is left |
+| an agent can get stuck | There is a situation in which every action lacks something, and the fallback never leads out of it. Only the fallback runs from then on |
 
-No warning does not mean that a program is useful. These are the cases that can be found for certain.
+No warning does not mean that a program is useful, and an agent can get stuck in ways that the compiler does not find. These are the cases that can be found for certain.
 
 ## What is not covered
 
