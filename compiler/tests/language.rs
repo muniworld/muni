@@ -413,6 +413,33 @@ fn an_agent_can_get_stuck_in_a_fallback_with_an_order() {
     assert_eq!(messages(&src("fuel = 1")), "");
 }
 
+#[test]
+fn an_agent_can_get_stuck_because_each_action_lacks_something_else() {
+    // It follows somebody, and slows down step by step if they come too near. Once it
+    // goes backwards it is too slow for one action, and too far away for the other.
+    let src = |near: &str, more: &str| format!(
+        "agent T {{ state: observed.seeing intent: aligned.careful
+           {near}
+           sense gap: length in 0m..5m drift down 0.05m
+           var speed: speed in -1m/s..1m/s = 0m/s
+           reflex brake requires speed >= -0.5m/s {{ gap -= 0.1s * speed speed -= 0.5m/s }}
+           reflex back requires speed <= -0.5m/s {{ gap -= 0.1s * speed speed = -1m/s }}
+           action follow requires (gap - 1m) / 1s <= speed + 0.2m/s and gap >= 1m {{ speed = 0m/s }}
+           action faster requires speed >= 0m/s and speed <= 0.5m/s {{ speed += 0.5m/s }}
+           {more}
+           fallback brake else back }}"
+    );
+    let stuck = messages(&src("", ""));
+    for part in ["`T` can get stuck", "only the fallback can run", "`faster` needs `speed >= 0m/s`", "`follow` needs `(gap - 1m) / 1s <= speed + 0.2m/s`"] {
+        assert!(stuck.contains(part), "no `{part}` in:\n{stuck}");
+    }
+    // One action that helps is enough.
+    assert_eq!(messages(&src("", "action ease requires speed < 0m/s { speed = 0m/s }")), "");
+    // And so is a parameter that can have the right value, or a sensor that can jump back.
+    assert_eq!(messages(&src("", "action to(v: speed in 0m/s..1m/s) requires v - speed <= 1m/s { speed = v }")), "");
+    assert_eq!(messages(&src("sense free: ratio in 0..1", "action go requires free >= 1 { speed = 0m/s }")), "");
+}
+
 /// A machine that pushes only while its switch is on.
 fn pusher(more: &str, invariant: &str) -> String {
     let agent = tiny(&format!(

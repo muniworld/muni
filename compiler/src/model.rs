@@ -192,6 +192,21 @@ pub struct Goal {
     pub prefer: Vec<Condition>,
 }
 
+/// The text of a comparison. Its span leaves out parentheses at the ends, as in `(a - b) / 2 <= c`.
+fn source_of(src: &str, span: Span) -> String {
+    let (mut start, mut end) = (span.start, span.end);
+    let count = |start: usize, end: usize, c: char| src[start..end].matches(c).count();
+    while count(start, end, ')') > count(start, end, '(') {
+        let Some(at) = src[..start].rfind('(') else { break };
+        start = at;
+    }
+    while count(start, end, '(') > count(start, end, ')') {
+        let Some(at) = src[end..].find(')') else { break };
+        end += at + 1;
+    }
+    src[start..end].to_string()
+}
+
 /// A value with its dimension while an expression is being resolved.
 struct Typed {
     lin: Lin,
@@ -428,7 +443,7 @@ impl Cx<'_> {
             RelOp::Eq => (&l, &r, Rel::Eq),
         };
         let expr = a.lin.sub(&b.lin).ok_or_else(|| overflow(span))?;
-        let text = c.text.clone().unwrap_or_else(|| self.src[span.start..span.end].to_string());
+        let text = c.text.clone().unwrap_or_else(|| source_of(self.src, span));
         Ok(Condition { atom: Atom::new(expr, rel), text, span })
     }
     pub fn conditions(&self, cs: &[ast::Compare]) -> R<Vec<Condition>> {
@@ -485,7 +500,7 @@ impl Cx<'_> {
             };
             found.push(Wave { strength: strength.lin, phase });
         }
-        let text = a.claim.text.clone().unwrap_or_else(|| self.src[a.claim.span().start..a.claim.span().end].to_string());
+        let text = a.claim.text.clone().unwrap_or_else(|| source_of(self.src, a.claim.span()));
         let pieces = self.pieces(found, &limit.lin, *span)?;
         Ok((pieces.into_iter())
             .map(|(expr, mut sector, piece)| {

@@ -9,6 +9,8 @@ No changes to the language.
 - [A guide for coding AIs](spec/writing-muni.md): a complete program, the rules, common mistakes with their messages, and what to do when a proof fails.
 - [Web pages](https://muniworld.org/) about the language, with the manual and the examples, which can be read without running scripts. The first page opens with the silent old man of [the story](docs/story.md): try to make him talk, and then try to make a robot bump into a person.
 - `muni check` shows the mistakes of several items at once, and says what to write instead for the mistakes that are made most, such as `state: assessing`, `assert a >= 0 and a <= 1` or a number without a unit. They come from programs that AI models wrote after reading one page about Muni.
+- `muni check` warns about more ways to [get stuck](spec/guarantees.md#when-a-proof-says-little): also if each action lacks something else, as in a robot that only ever walks backwards because nothing that it may do then slows it down. It was proved, and it was of no use.
+- Messages no longer lose a parenthesis at the end of a condition, as in `(a - b) / 2s <= 1m/s`.
 
 Rust: `parser::parse` and `lexer::lex` return a list of messages instead of one.
 
