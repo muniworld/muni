@@ -15,7 +15,7 @@ The proof is by induction. The invariants hold at the start. Each action keeps t
 
 ## What happens when an assumption is broken
 
-The runtime compares every reading with what the assumptions allow. If a reading is missing or outside, or if a `relation` is not true, the tick is marked with the reason, every suggestion is held back, and the fallback runs. The same happens while an invariant is false. In a team this holds back every member, because they are proved together. If the fallback has an order, the last reflex runs when no other one is allowed, so put there what is best when nothing is known. All of this is a best effort: outside its assumptions the proof says nothing.
+The runtime compares every reading with what the assumptions allow. If a reading is missing or outside, or if a `relation` is not true, the tick is marked with the reason, every suggestion is held back, and the fallback runs. The same happens while an invariant is false. In a team this holds back every member, because they are proved together. If the fallback has an order, the last reflex runs when no other one is allowed, so put there what is best when nothing is known. The fallback also has to lead back. Suppose that a robot drives backwards, and its fallback knows how to brake but not how to stop going backwards. Once the wheels do not do quite what they were told, only the fallback may run, and the robot may back away for ever. So for every `var` that describes a movement, let the fallback try first to bring it to rest. All of this is a best effort: outside its assumptions the proof says nothing.
 
 ## What you have to trust
 

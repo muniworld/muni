@@ -142,6 +142,10 @@ Each of these is the program above with one thing changed, and the message that 
 | `rest()` | `intend rest` | ``expected `intend`, found `rest` `` | The program suggests, it does not call |
 | `fallback rest` | `fallback warm_up else let_air_in` | `` `rest` cannot be the fallback`` | Only a `reflex` can, because the AI has no say in it |
 
+## When the world surprises it
+
+While a reading is missing or an assumption is broken, only the `fallback` runs, and no `action` does. So the `fallback` must be able to bring everything that moves to rest, from any state that the program allows: also a robot that is going backwards. `fallback stand else stop_backing else brake` tries the calmest first. A program can be proved without this and still never recover.
+
 ## When it cannot be proved
 
 `cannot prove that ... holds after ...` comes with a counterexample: numbers with which one step breaks the rule. Read it as a story. Before the step the value was allowed, then the action moved it, then the world drifted.
