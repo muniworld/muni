@@ -17,7 +17,8 @@ pub enum Disturbance {
 }
 
 /// A world that behaves exactly as an agent declares: actions have their stated
-/// effect, and everything else stays within `drift` and keeps the relations.
+/// effect, and everything else stays within `drift` and keeps the relations. If a reading
+/// can be off, the world shows something else than what is there.
 #[derive(Clone, Debug)]
 pub struct SimWorld {
     senses: Vec<Sense>,
@@ -31,7 +32,11 @@ struct Sense {
     name: String,
     /// Its index in the agent.
     index: usize,
+    /// What is there.
     value: Rat,
+    /// What the sensor shows, and how far that can be off.
+    shown: Rat,
+    error: Rat,
     range: (Rat, Rat),
     drift: Option<Drift>,
     limits: Vec<Limit>,
@@ -42,7 +47,7 @@ struct Sense {
 impl SimWorld {
     /// Starts from values that satisfy the agent's start conditions.
     pub fn new(agent: &Agent, disturbance: Disturbance, seed: u64) -> Option<SimWorld> {
-        let start = starting_point(agent)?;
+        let (start, off) = starting_point(agent)?;
         let mut senses = vec![];
         for (i, q) in agent.quantities.iter().enumerate() {
             let (Kind::Sense { drift }, Some(range)) = (&q.kind, q.range) else { continue };
@@ -51,17 +56,24 @@ impl SimWorld {
                 .map(|k| if k.is_pos() { -1 } else { 1 })
                 .sum();
             let limits = q.limits.clone();
-            senses.push(Sense { name: q.name.clone(), index: i, value: start[i], range, drift: *drift, limits, bad: push.signum() });
+            let (value, shown) = (start[i], start[i].add(off[i])?);
+            let (name, error, bad) = (q.name.clone(), q.error, push.signum());
+            senses.push(Sense { name, index: i, value, shown, error, range, drift: *drift, limits, bad });
         }
         // Spread the seed's bits, and never start the generator at zero.
         let rng = seed.wrapping_add(1).wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1;
         Some(SimWorld { senses, relations: agent.relations.clone(), disturbance, rng })
     }
 
-    /// Overrides a sensed value. False if there is no such quantity.
+    /// What is there, and not what its sensor shows. `None` if there is no such quantity.
+    pub fn real(&self, name: &str) -> Option<Rat> {
+        self.senses.iter().find(|s| s.name == name).map(|s| s.value)
+    }
+
+    /// Overrides a sensed value, and lets its sensor show it. False if there is no such quantity.
     pub fn set(&mut self, name: &str, value: Rat) -> bool {
         let found = self.senses.iter_mut().find(|s| s.name == name);
-        found.map(|s| s.value = value).is_some()
+        found.map(|s| (s.value, s.shown) = (value, value)).is_some()
     }
 
     /// A number from -100 to 100.
@@ -82,7 +94,7 @@ fn measured(v: Rat, lo: Rat, hi: Rat) -> Rat {
 
 impl World for SimWorld {
     fn sense(&mut self, quantity: &str) -> Option<Rat> {
-        self.senses.iter().find(|s| s.name == quantity).map(|s| s.value)
+        self.senses.iter().find(|s| s.name == quantity).map(|s| s.shown)
     }
 
     fn act(&mut self, command: &Command) {
@@ -122,6 +134,9 @@ impl World for SimWorld {
         for (s, v) in self.senses.iter_mut().zip(values) {
             s.value = v;
         }
+        for i in 0..self.senses.len() {
+            self.show(i);
+        }
     }
 }
 
@@ -129,7 +144,32 @@ impl World for SimWorld {
 const STILL: i64 = i64::MAX;
 
 impl SimWorld {
-    /// Whether this is true of sensed values. `None` if it is about anything else, such
+    /// Decides what a sensor shows next. The worst one makes things look better than they
+    /// are, and every now and then the opposite, so that it also jumps as far as it can.
+    fn show(&mut self, i: usize) {
+        if self.senses[i].error.is_zero() {
+            self.senses[i].shown = self.senses[i].value;
+            return;
+        }
+        let random = self.percent();
+        let s = &self.senses[i];
+        let share = match (self.disturbance, s.bad) {
+            (Disturbance::None, _) => 0,
+            (Disturbance::Worst, 0) => random.signum() * 100,
+            (Disturbance::Worst, bad) if random > -80 => -bad * 100,
+            (Disturbance::Worst, bad) => bad * 100,
+            (Disturbance::Random, _) => random,
+        };
+        let off = Rat::new(share as i128, 100).and_then(|p| s.error.mul(p));
+        let shown = off.and_then(|o| clamp(s.value.add(o)?, s.range)).unwrap_or(s.value);
+        // Shorter numbers, but never further off than it may be.
+        let most = s.value.sub(s.error).zip(s.value.add(s.error));
+        self.senses[i].shown = most.map_or(shown, |(lo, hi)| {
+            neighbours(shown).into_iter().flatten().find(|r| within(*r, (lo, hi)) && within(*r, s.range)).unwrap_or(shown)
+        });
+    }
+
+    /// Whether this is true of what is there. `None` if it is about anything else, such
     /// as a `var` that another member of a team owns.
     fn truth(&self, a: &Atom, values: &[Rat]) -> Option<bool> {
         let place = |v: &Var| self.senses.iter().position(|s| *v == Var::Now(s.index));

@@ -1,0 +1,57 @@
+// A robot that stands upright on a board that tilts.
+//
+// Its ankle only knows how far it leans against the board. If the board tilts one way
+// and the robot leans as far the other way, it is upright. So the promise is about both
+// together, and not about the ankle.
+agent Balancer {
+  state: observed.steady
+  intent: aligned.careful
+  tick: 20ms
+
+  // No sensor is exact. `give or take` says how far each of them can be off.
+  sense ankle: angle in -40deg..40deg give or take 0.2deg drift 0.2deg
+  sense board: angle in -15deg..15deg give or take 0.5deg drift 0.5deg
+  // Measured another way, against gravity.
+  sense body: angle in -60deg..60deg give or take 1deg drift 1deg
+
+  // The three have to fit together. Which of them is wrong if they do not, nobody knows,
+  // and then only the fallback runs.
+  relation one_body {
+    assume ankle + board - body <= 1deg
+    assume body - ankle - board <= 1deg
+  }
+
+  start when ankle + board <= 2deg and ankle + board >= -2deg
+
+  // Without the third sensor there is nothing to compare with, so it stands still.
+  reflex lean_forward requires ankle + board <= -3deg and body is sensed {
+    ankle += 1deg
+    body += 1deg
+  }
+  reflex lean_back requires ankle + board >= 3deg and body is sensed {
+    ankle -= 1deg
+    body -= 1deg
+  }
+  reflex stand
+    requires ankle + board >= -5deg and ankle + board <= 5deg
+  {}
+  action lean(by: angle in -2deg..2deg)
+    requires ankle + board + by >= -5deg and ankle + board + by <= 5deg
+  {
+    ankle += by
+    body += by
+  }
+
+  fallback lean_forward else lean_back else stand
+
+  perceive balance {
+    when ankle + board > 0deg { intend lean(about (-(ankle + board))) }
+    when ankle + board < 0deg { intend lean(about (-(ankle + board))) }
+  }
+
+  // What is really there, and not only what the sensors show.
+  invariant upright {
+    assert ankle + board <= 7deg
+    assert ankle + board >= -7deg
+  }
+}

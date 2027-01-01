@@ -4,7 +4,7 @@
 //! senses by no more than its `drift`. Here that assumption is proved for every
 //! linked quantity, and the invariants of the team for every combination of actions.
 
-use super::{advice, always, assume_near, at_start, atoms_of_params, drifting, goal, mentioned, next_moment, one_tick_later, related, relations_stay_possible, start_problem, too_large, Claim, Problem, Proof, Told};
+use super::{advice, always, as_read, assume_near, at_start, atoms_of_params, drifting, goal, mentioned, next_moment, one_tick_later, related, relations_stay_possible, start_problem, too_large, Claim, Problem, Proof, Told};
 use crate::diag::{Diagnostic, Severity};
 use crate::linear::{Atom, Lin, Var};
 use crate::model::{Action, Agent, Kind};
@@ -19,6 +19,11 @@ const MAX_COMBINATIONS: usize = 5000;
 /// adds a message for each that failed.
 pub fn prove_team(team: &Team, agents: &[Agent], diags: &mut Vec<Diagnostic>) -> Vec<Proof> {
     let mut proofs = vec![];
+    let Some(joint) = as_read(&team.joint) else {
+        diags.push(too_large(team.joint.span));
+        return proofs;
+    };
+    let team = &Team { joint, ..team.clone() };
     if prove_all(team, agents, diags, &mut proofs).is_none() {
         diags.push(too_large(team.joint.span));
     }

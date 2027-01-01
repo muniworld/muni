@@ -14,7 +14,7 @@ pub use team::prove_team;
 
 use crate::diag::{Diagnostic, Severity, Span};
 use crate::linear::{Atom, Lin, Var};
-use crate::model::{Action, Agent, Assert, Condition, Drift, Kind, Limit, Turn};
+use crate::model::{Action, Agent, Assert, Condition, Drift, Kind, Limit, RuleTrigger, Turn};
 use crate::rational::Rat;
 use crate::waves::Piece;
 use kernel::{Certificate, Problem, Split};
@@ -46,6 +46,10 @@ struct Claim<'a> {
 pub fn prove(agent: &Agent, diags: &mut Vec<Diagnostic>) -> Vec<Proof> {
     let mut proofs = vec![];
     let mut found = vec![];
+    let Some(agent) = &as_read(agent) else {
+        diags.push(too_large(agent.span));
+        return proofs;
+    };
     if prove_all(agent, &mut found, &mut proofs).is_none() {
         found.push(too_large(agent.span));
     }
@@ -54,6 +58,62 @@ pub fn prove(agent: &Agent, diags: &mut Vec<Diagnostic>) -> Vec<Proof> {
     }
     diags.append(&mut found);
     proofs
+}
+
+/// What is there and what a sensor shows are two things. In a program one name stands for
+/// both: whatever the agent decides or works out uses the reading, and every promise and
+/// every assumption is about what is there. In a proof `Now` is what is there, so this
+/// writes `Now + Error` wherever the program means the reading.
+fn as_read(agent: &Agent) -> Option<Agent> {
+    let mut out = agent.clone();
+    if agent.quantities.iter().all(|q| q.error.is_zero()) {
+        return Some(out);
+    }
+    let read = |e: &mut Lin| -> Option<()> {
+        for (v, k) in e.terms.clone() {
+            if let Var::Now(i) = v {
+                if !agent.quantities[i].error.is_zero() {
+                    *e = e.add_scaled(k, &Lin::var(Var::Error(i)))?;
+                }
+            }
+        }
+        Some(())
+    };
+    let decisions = (out.start.iter_mut())
+        .chain(out.fallback.lines.iter_mut().flatten().flat_map(|t| &mut t.requires))
+        .chain(out.goals.iter_mut().flat_map(|g| &mut g.prefer));
+    for c in decisions {
+        read(&mut c.atom.expr)?;
+    }
+    for a in &mut out.actions {
+        a.requires.iter_mut().try_for_each(|c| read(&mut c.atom.expr))?;
+        a.effects.iter_mut().try_for_each(|e| read(&mut e.value))?;
+    }
+    for r in &mut out.rules {
+        for t in &mut r.triggers {
+            if let RuleTrigger::When(c) = t {
+                read(&mut c.atom.expr)?;
+            }
+        }
+        r.intends.iter_mut().flat_map(|i| &mut i.args).flatten().try_for_each(read)?;
+    }
+    Some(out)
+}
+
+/// How far each reading can be off. It is never outside of the range either.
+fn errors(agent: &Agent) -> Option<Vec<Atom>> {
+    let mut out = vec![];
+    for (i, q) in agent.quantities.iter().enumerate().filter(|(_, q)| !q.error.is_zero()) {
+        let off = Lin::var(Var::Error(i));
+        out.push(Atom::ge(&off, &Lin::constant(q.error.neg()))?);
+        out.push(Atom::ge(&Lin::constant(q.error), &off)?);
+        if let Some((lo, hi)) = q.range {
+            let shown = Lin::var(Var::Now(i)).add(&off)?;
+            out.push(Atom::ge(&shown, &Lin::constant(lo))?);
+            out.push(Atom::ge(&Lin::constant(hi), &shown)?);
+        }
+    }
+    Some(out)
 }
 
 fn too_large(span: Span) -> Diagnostic {
@@ -167,6 +227,7 @@ fn fallback_fits(agent: &Agent, line: &[Turn], diags: &mut Vec<Diagnostic>, proo
 /// What is true at any moment, if everything is as declared.
 fn always(agent: &Agent) -> Option<Problem> {
     let mut p = Problem { atoms: ranges(agent, Var::Now, false)?, splits: vec![] };
+    p.atoms.extend(errors(agent)?);
     // The pieces of a `size` are many, and seldom help with anything but each other.
     for a in agent.asserts.iter().chain(&agent.relations).filter(|a| a.piece.is_none()) {
         assume(a, &mut p)?;
@@ -290,6 +351,7 @@ fn mentioned(a: &Assert) -> BTreeSet<usize> {
 /// `start` conditions, and variables have their initial values.
 fn start_problem(agent: &Agent) -> Option<Problem> {
     let mut p = Problem { atoms: ranges(agent, Var::Now, true)?, splits: vec![] };
+    p.atoms.extend(errors(agent)?);
     for (i, q) in agent.quantities.iter().enumerate() {
         if let Kind::Var { init } = q.kind {
             p.atoms.push(Atom::eq(&Lin::var(Var::Now(i)), &Lin::constant(init))?);
@@ -559,6 +621,11 @@ fn describe(agent: &Agent, action: Option<&Action>, relevant: &BTreeSet<Var>, mo
             Var::Drift(i) => {
                 format!("{} drifts by {}", agent.quantities[i].name, agent.quantities[i].dim.show(*value))
             }
+            Var::Error(i) => {
+                let there = model.get(&Var::Now(i)).copied().unwrap_or(Rat::ZERO);
+                let Some(shown) = there.add(*value) else { continue };
+                format!("{} is read as {}", agent.quantities[i].name, agent.quantities[i].dim.show(shown))
+            }
         });
     }
     // `Next` sorts between `Now` and `Param`, but reads best at the end.
@@ -594,12 +661,18 @@ fn relevant(p: &Problem) -> BTreeSet<Var> {
     }
 }
 
-/// Values for every quantity that satisfy the start conditions, if there are any.
-pub fn starting_point(agent: &Agent) -> Option<Vec<Rat>> {
-    match prover::solve(&start_problem(agent)?) {
-        Outcome::Possible(m) => {
-            Some((0..agent.quantities.len()).map(|i| m.get(&Var::Now(i)).copied().unwrap_or(Rat::ZERO)).collect())
-        }
-        _ => None,
+/// Values for every quantity that satisfy the start conditions, if there are any, and how
+/// far the reading of each is off then. That is zero wherever possible.
+pub fn starting_point(agent: &Agent) -> Option<(Vec<Rat>, Vec<Rat>)> {
+    let agent = &as_read(agent)?;
+    let wrong = start_problem(agent)?;
+    let mut exact = wrong.clone();
+    for (i, _) in agent.quantities.iter().enumerate().filter(|(_, q)| !q.error.is_zero()) {
+        exact.atoms.push(Atom::eq(&Lin::var(Var::Error(i)), &Lin::default())?);
     }
+    [exact, wrong].iter().find_map(|p| {
+        let Outcome::Possible(m) = prover::solve(p) else { return None };
+        let all = |var: fn(usize) -> Var| (0..agent.quantities.len()).map(|i| m.get(&var(i)).copied().unwrap_or(Rat::ZERO)).collect();
+        Some((all(Var::Now), all(Var::Error)))
+    })
 }

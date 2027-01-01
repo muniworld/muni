@@ -252,9 +252,10 @@ fn lack(agent: &Agent, action: &Action, c: &Condition) -> Option<Option<Lack>> {
     }
     let mut atom = c.atom.negations()?.remove(0);
     for (v, k) in atom.expr.terms.clone() {
-        // It has to be out of reach for every parameter, and wherever a sensor jumps.
+        // It has to be out of reach for every parameter, whatever a sensor shows, and wherever it jumps.
         let (lo, hi) = match v {
             Var::Param(i) => (action.params[i].lo, action.params[i].hi),
+            Var::Error(i) => (agent.quantities[i].error.neg(), agent.quantities[i].error),
             Var::Now(i) => match (&agent.quantities[i].kind, agent.quantities[i].range) {
                 (Kind::Sense { drift: None }, Some(r)) => r,
                 (Kind::Sense { drift: None }, None) => return Some(None),

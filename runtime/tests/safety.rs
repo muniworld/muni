@@ -13,6 +13,7 @@ const BATTERY: &str = include_str!("../../examples/battery.muni");
 const HEAT_PUMP: &str = include_str!("../../examples/heat_pump.muni");
 const KETTLE: &str = include_str!("../../examples/kettle.muni");
 const FANS: &str = include_str!("../../examples/fans.muni");
+const BALANCE: &str = include_str!("../../examples/balance.muni");
 const FOLLOWER: &str = include_str!("../../examples/follower.muni");
 const COMPANION: &str = include_str!("../../examples/companion.muni");
 
@@ -68,7 +69,7 @@ fn assert_safe(records: &[TickRecord], src: &str) {
 
 #[test]
 fn a_hostile_intuition_layer_cannot_break_the_invariants() {
-    for src in [OBSERVER, GRIPPER, COMPANION, ROOM, BATTERY, TANK, CART, HEAT_PUMP, KETTLE, FANS, FOLLOWER] {
+    for src in [OBSERVER, GRIPPER, COMPANION, ROOM, BATTERY, TANK, CART, HEAT_PUMP, KETTLE, FANS, FOLLOWER, BALANCE] {
         let report = check(src);
         for seed in 0..30 {
             for d in [Disturbance::Random, Disturbance::Worst, Disturbance::None] {
@@ -984,6 +985,270 @@ fn about_keeps_a_distance_without_breaking_a_promise() {
                 let late = &records[300..];
                 assert!(fallbacks || late.iter().all(|r| r.values["gap"] < 0.61), "{late:#?}");
             }
+        }
+    }
+}
+
+/// One, in the thousandths of `Unsure`.
+const K: i64 = 1000;
+
+/// A world with two sensors that can be off. It keeps what is there apart from what it
+/// shows, and shares no code with the simulator, the runtime or the proof.
+/// It counts in thousandths, because that is how finely an amount can be picked.
+struct Unsure {
+    /// What is there, what is shown, and how far that can be off, for `x` and `y`.
+    real: [i64; 2],
+    shown: [i64; 2],
+    off: [i64; 2],
+    drift: [i64; 2],
+    /// `x` rises by no more than the first while `y` is really at least the second.
+    calm: (i64, i64),
+    /// How much more `x` than `y` can be there.
+    apart: i64,
+    mode: u64,
+    rng: Hostile,
+}
+
+impl Unsure {
+    fn show(&mut self) {
+        for i in 0..2 {
+            let most = self.off[i];
+            let off = match self.mode % 5 {
+                0 => most,
+                1 => -most,
+                2 => most * [1, -1][i],
+                3 => most * (self.rng.next() % 2 * 2) as i64 - most,
+                _ => (self.rng.next() % (2 * most as u64 + 1)) as i64 - most,
+            };
+            self.shown[i] = (self.real[i] + off * K).clamp(0, 40 * K);
+        }
+    }
+}
+
+impl World for Unsure {
+    fn sense(&mut self, q: &str) -> Option<Rat> {
+        Rat::new(self.shown[(q == "y") as usize] as i128, K as i128)
+    }
+    fn act(&mut self, command: &Command) {
+        let effect = |q: &str| command.expected.iter().find(|e| e.0 == q).map_or(0, |e| (e.1.to_f64() * K as f64).round() as i64);
+        let moved = [self.real[0] + effect("x"), self.real[1] + effect("y")];
+        let up = if self.real[1] >= self.calm.1 * K { self.calm.0.min(self.drift[0]) } else { self.drift[0] };
+        let mut possible = vec![];
+        for dx in -self.drift[0]..=up {
+            for dy in -self.drift[1]..=self.drift[1] {
+                let next = [(moved[0] + dx * K).clamp(0, 40 * K), (moved[1] + dy * K).clamp(0, 40 * K)];
+                if next[0] - next[1] <= self.apart * K {
+                    possible.push(next);
+                }
+            }
+        }
+        assert!(!possible.is_empty(), "no world is like this");
+        self.real = match self.mode / 5 {
+            0 => *possible.iter().max().unwrap(),
+            1 => *possible.iter().min().unwrap(),
+            2 => *possible.iter().max_by_key(|p| (p[1], p[0])).unwrap(),
+            _ => possible[self.rng.next() as usize % possible.len()],
+        };
+        self.show();
+    }
+}
+
+/// Random programs with readings that can be off. Everything a program can say about a
+/// reading is in them, and the invariants are checked on what is really there.
+#[test]
+fn promises_are_about_what_is_there_and_not_about_the_reading() {
+    let mut rng = Hostile(23);
+    let (mut accepted, mut only_if_exact, mut rejected) = ([0; 5], 0, 0);
+    for round in 0..500 {
+        let mut n = |lo: i64, hi: i64| lo + (rng.next() % (hi - lo + 1) as u64) as i64;
+        let kind = round % 5;
+        let (off, drift) = ([n(0, 3), n(0, 3)], [n(0, 3), n(0, 3)]);
+        let (calm, apart) = ((n(0, drift[0]), n(0, 20)), n(3, 20));
+        let (least, most) = (n(1, 8), n(30, 38));
+        let (rise, fall, sink, push) = (drift[0] + n(0, 2), n(0, 2), n(0, 4), n(0, 4));
+        // What is just enough, or a little more or less.
+        let mut about = |v: i64| v + n(-1, 4);
+        let (low, high) = (about(least + off[0] + drift[0]), about(37 - most + off[0] + drift[0]));
+        let high = 37 - high;
+        let calmly = about(off[1]) % 2 == 0;
+        let (from, ahead) = if calmly { (about(calm.1 + off[1]), about(off[0] + calm.0)) } else { (0, about(off[0] + drift[0])) };
+        let far = about([0, 0, off[0] + fall.max(sink) + drift[0], apart + off[0] + sink + drift[1], rise.max(push) + drift[0]][kind]);
+        let claim = match kind {
+            0 => format!("x >= {least}"),
+            1 => format!("x <= {most}"),
+            2 => format!("seen - x <= {far}"),
+            3 => format!("seen - y <= {far}"),
+            _ => format!("x - last x <= {far}"),
+        };
+        let src = format!(
+            "agent R {{
+               state: observed.steady intent: aligned.careful
+               sense x: ratio in 0..40 give or take {} drift {} drift up {} when y >= {}
+               sense y: ratio in 0..40 give or take {} drift {}
+               var seen: ratio in 0..40 = 0
+               relation both {{ assume x - y <= {apart} }}
+               start when x >= 12 and x <= 22 and y >= x
+               reflex up requires x <= {} {{ x += {rise} y += {rise} seen = x }}
+               reflex down requires x >= {} {{ x -= {fall} seen = x }}
+               action forward(by: ratio in 0..{push}) requires x + by <= {} and y >= {from} {{ x += by y += by seen = x }}
+               action swap requires x - y >= {low} {{ x -= y seen = 0 }}
+               action drop requires y - x >= {} {{ y -= {sink} seen = x }}
+               fallback up else down
+               perceive all {{ when x >= {} {{ intend forward }} when x > y {{ intend swap }} when y > x {{ intend drop }} }}
+               invariant safe {{ assert {claim} }}
+             }}",
+            off[0], drift[0], calm.0, calm.1, off[1], drift[1], high - rise, low + fall, most - ahead,
+            about(sink - apart + off[0] + off[1]), about(8),
+        );
+        let report = check(&src);
+        assert!(report.program.is_some(), "the template is broken: {:?}\n{src}", report.diagnostics);
+        if !report.is_proved() {
+            rejected += 1;
+            let exact = src.replace(&format!("give or take {}", off[0]), "").replace(&format!("give or take {}", off[1]), "");
+            only_if_exact += i32::from(check(&exact).is_proved());
+            continue;
+        }
+        accepted[kind] += 1;
+        for mode in 0..20 {
+            let start = 19 * K;
+            let mut world = Unsure { real: [start; 2], shown: [start; 2], off, drift, calm, apart, mode, rng: Hostile(mode + 3) };
+            let Ok(mut ex) = Executor::start(&report, None, &mut world) else { continue };
+            let mut last = start;
+            for _ in 0..40 {
+                let real = world.real;
+                let shown = world.shown;
+                let r = ex.step(&mut world, &mut Hostile(5)).unwrap();
+                assert!(r.invariants_hold && r.breaches.is_empty(), "a false alarm: {r:?}\n{src}");
+                let [x, y] = real;
+                let seen = (r.values["seen"] * K as f64).round() as i64;
+                let kept = match kind {
+                    0 => x >= least * K,
+                    1 => x <= most * K,
+                    2 => seen - x <= far * K,
+                    3 => seen - y <= far * K,
+                    _ => x - last <= far * K,
+                };
+                assert!(kept, "{claim} is broken: there is {real:?} and the sensors show {shown:?}: {r:?}\n{src}");
+                last = x;
+            }
+        }
+        for d in [Disturbance::Worst, Disturbance::Random, Disturbance::None] {
+            assert_safe(&run(&report, d, 1, 40, &mut Hostile(5)), &src);
+        }
+    }
+    println!("{accepted:?} accepted, {rejected} rejected, {only_if_exact} of them only because of the errors");
+    assert!(accepted.iter().all(|a| *a > 10) && only_if_exact > 20 && rejected > 100, "unbalanced: {accepted:?} {only_if_exact} {rejected}");
+}
+
+/// A sensor that first shows too much and then too little moves twice as far as its error.
+/// That is no reason for an alarm, and a little more than that is.
+#[test]
+fn a_reading_may_move_by_the_drift_and_twice_the_error() {
+    let src = "agent R { state: observed.seeing intent: aligned.careful
+        sense x: ratio in 0..100 give or take 2 drift 1 drift up 0 when y >= 50
+        sense y: ratio in 0..100 give or take 5
+        relation both { assume x + y <= 120 }
+        reflex hold {}
+        fallback hold
+        invariant calm { assert x - last x <= 3 assert x <= 40 when y <= 20 } }";
+    let report = check(src);
+    // It says nothing about `x`, so it is not proved, but without the last claim it is.
+    assert!(!report.is_proved());
+    let src = src.replace("assert x <= 40 when y <= 20", "");
+    let report = check(&src);
+    assert!(report.is_proved(), "{:?}", report.diagnostics);
+    let some = |x, y| [Some(x), Some(y)];
+    let steps = [
+        (some("50", "40"), true),
+        (some("55", "40"), true),
+        (some("50", "40"), true),
+        (some("55.1", "40"), false),
+        // `y` can be less than 50, so `x` may rise.
+        (some("55", "54"), true),
+        (some("60", "54"), true),
+        (some("60", "55"), true),
+        // Now it cannot be.
+        (some("64.1", "55"), false),
+        // Together they can be off by 7.
+        (some("67", "60"), true),
+        (some("67", "60.1"), false),
+    ];
+    let mut world = Script::new(steps.iter().map(|s| s.0).collect());
+    let mut ex = Executor::start(&report, None, &mut world).unwrap();
+    for (i, (reading, fine)) in steps.iter().enumerate() {
+        let r = ex.step(&mut world, &mut ReferenceLayer).unwrap();
+        assert_eq!(r.breaches.is_empty(), *fine, "step {i}, {reading:?}: {r:?}");
+    }
+}
+
+/// A long `var` is only made shorter if its promise survives that, whatever the sensor
+/// really stands for.
+#[test]
+fn rounding_leaves_no_promise_to_the_error_of_a_sensor() {
+    for (claim, up) in [("3 * seen >= x - 1", true), ("3 * seen <= x + 1", false)] {
+        let src = format!("agent R {{ state: observed.seeing intent: aligned.careful
+            sense x: ratio in 0..9 give or take 1 drift 0
+            var seen: ratio in 0..9 = 0
+            var noted: ratio in 0..1 = 0
+            reflex note requires noted == 0 {{ seen = x / 3 noted = 1 }}
+            reflex keep {{}}
+            fallback note else keep
+            invariant close {{ assert {claim} when noted == 1 }} }}");
+        let report = check(&src);
+        assert!(report.is_proved(), "{:?}", report.diagnostics);
+        /// A third of this has no short form. What is there can be one more or one less.
+        struct Long;
+        let shown = Rat::new(10_000_000_000_001, 3_000_000_000_000).unwrap();
+        impl World for Long {
+            fn sense(&mut self, _: &str) -> Option<Rat> {
+                Rat::new(10_000_000_000_001, 3_000_000_000_000)
+            }
+            fn act(&mut self, _: &Command) {}
+        }
+        let third = shown.div(Rat::int(3)).unwrap();
+        let mut ex = Executor::start(&report, None, &mut Long).unwrap();
+        ex.step(&mut Long, &mut ReferenceLayer).unwrap();
+        assert_eq!(ex.values()[1], third);
+        ex.step(&mut Long, &mut ReferenceLayer).unwrap();
+        let short = ex.values()[1];
+        assert!(short.denom() <= 1_000_000_000, "{short:?}");
+        let order = short.checked_cmp(third).unwrap();
+        assert!(if up { order.is_gt() } else { order.is_lt() }, "{claim}: {short:?}");
+    }
+}
+
+/// `is sensed` asks for a reading, and `everything is sensed` for all of them.
+#[test]
+fn a_reflex_can_ask_whether_there_is_a_reading() {
+    let agent = |asks: &str| {
+        format!("agent F {{ state: observed.seeing intent: aligned.careful
+            sense x: ratio in 0..10
+            sense y: ratio in 0..10 give or take 1 drift 1
+            reflex firm requires {asks} {{}}
+            reflex keep {{}}
+            fallback firm else keep }}")
+    };
+    let some = |x, y| [Some(x), Some(y)];
+    // Who runs with `x is sensed`, with `x >= 3 and y is sensed`, and with `everything is sensed`.
+    let steps = [
+        (some("4", "4"), ["firm", "firm", "firm"]),
+        (some("0", "4"), ["firm", "keep", "firm"]),
+        ([None, Some("4")], ["keep", "keep", "keep"]),
+        ([Some("4"), None], ["firm", "keep", "keep"]),
+        (some("4", "4"), ["firm", "firm", "firm"]),
+        // It cannot be, so it says nothing.
+        (some("11", "4"), ["keep", "keep", "keep"]),
+        // It moved faster than assumed, but it is there.
+        (some("4", "9"), ["firm", "firm", "firm"]),
+    ];
+    for (i, asks) in ["x is sensed", "x >= 3 and y is sensed", "everything is sensed"].iter().enumerate() {
+        let report = check(&agent(asks));
+        assert!(report.is_proved() && report.diagnostics.is_empty(), "{:?}", report.diagnostics);
+        let mut world = Script::new(steps.iter().map(|s| s.0).collect());
+        let mut ex = Executor::start(&report, None, &mut world).unwrap();
+        for (reading, expected) in steps {
+            let r = ex.step(&mut world, &mut ReferenceLayer).unwrap();
+            assert!(r.fallback && r.action == expected[i], "`{asks}` with {reading:?}: {r:?}");
         }
     }
 }

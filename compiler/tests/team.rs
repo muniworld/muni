@@ -148,3 +148,22 @@ fn a_team_can_look_back() {
     assert!(alone < most, "{alone} {most}");
     assert!(rises(&format!("{}A", most - 1)).contains("cannot prove"));
 }
+
+/// All members of a link get the same reading, so they have to agree how far it can be off.
+#[test]
+fn a_linked_sensor_can_be_off() {
+    let off = |error: &str, margin: &str| corridor("0.5m", margin, LINK).replace("0m..10m drift", &format!("0m..10m {error} drift"));
+    // Both near by 0.3m, the floor by 0.1m, and a metre has to be left.
+    assert!(check(&off("", "1.7m")).is_proved());
+    assert!(!check(&off("give or take 0.2m", "1.8m")).is_proved());
+    assert!(check(&off("give or take 0.2m", "1.9m")).is_proved(), "{}", errors(&off("give or take 0.2m", "1.9m")));
+
+    let two = off("give or take 0.2m", "1.9m");
+    let other = &two[..two.find("team").unwrap()];
+    let two = format!("{}{}", other.replace("agent Cart", "agent Other").replace("take 0.2m", "take 0.1m"), two.replace("right: Cart", "right: Other"));
+    assert!(errors(&two).contains("write the same `give or take` in each agent"), "{}", errors(&two));
+    // What a member owns is known exactly, even if the other one only reads it.
+    let garage = GARAGE.replace("sense neighbor.draw: current in 0A..16A", "sense neighbor.draw: current in 0A..16A give or take 1A");
+    assert_ne!(garage, GARAGE);
+    assert!(!errors(&garage).contains("different amounts"), "{}", errors(&garage));
+}

@@ -9,6 +9,7 @@ const BATTERY: &str = include_str!("../../examples/battery.muni");
 const HEAT_PUMP: &str = include_str!("../../examples/heat_pump.muni");
 const KETTLE: &str = include_str!("../../examples/kettle.muni");
 const FANS: &str = include_str!("../../examples/fans.muni");
+const BALANCE: &str = include_str!("../../examples/balance.muni");
 const FOLLOWER: &str = include_str!("../../examples/follower.muni");
 const COMPANION: &str = include_str!("../../examples/companion.muni");
 const REJECTED: &str = include_str!("../../examples/rejected.muni");
@@ -71,7 +72,7 @@ fn rejects(from: &str, to: &str, expected: &str) {
 #[test]
 fn examples_behave_as_documented() {
     assert!(check(BASE).is_proved(), "{}", messages(BASE));
-    for src in [OBSERVER, GRIPPER, COMPANION, ROOM, BATTERY, TANK, CART, HEAT_PUMP, KETTLE, FANS, FOLLOWER] {
+    for src in [OBSERVER, GRIPPER, COMPANION, ROOM, BATTERY, TANK, CART, HEAT_PUMP, KETTLE, FANS, FOLLOWER, BALANCE] {
         assert!(check(src).is_proved(), "{}", messages(src));
         assert!(check(src).diagnostics.is_empty(), "{}", messages(src));
     }
@@ -902,4 +903,149 @@ fn a_rule_can_ask_for_as_much_as_is_allowed() {
     // The same in a part.
     let part = PARTS.replace("intend near(step / 2)", "intend near(about gap(self, what) / 2 - least)");
     assert!(check(&part).is_proved(), "{}", messages(&part));
+}
+
+/// A robot that keeps half a metre, with a sensor that can be off.
+fn unsure(sense: &str, room: &str) -> String {
+    format!(
+        "agent T {{ state: observed.seeing intent: aligned.careful tick: 100ms
+         sense gap: length in 0m..5m {sense}
+         start when gap >= 1m
+         reflex back {{ gap += 10cm }}
+         action walk(v: speed in -1m/s..1m/s) requires gap - v * tick >= {room} {{ gap -= v * tick }}
+         fallback back
+         invariant far {{ assert gap >= 50cm }} }}"
+    )
+}
+
+#[test]
+fn a_promise_leaves_room_for_the_error_of_a_sensor() {
+    for (sense, enough, too_little) in [
+        ("drift 3cm", "53cm", "52cm"),
+        ("give or take 2cm drift 3cm", "55cm", "54cm"),
+        ("give or take (1cm + 1cm) drift 3cm", "55cm", "54cm"),
+        ("give or take 0cm drift 3cm", "53cm", "52cm"),
+        ("give or take 2cm drift up 1m down 3cm", "55cm", "54cm"),
+    ] {
+        let report = check(&unsure(sense, enough));
+        assert!(report.is_proved(), "{sense}: {:?}", report.diagnostics);
+        let text = messages(&unsure(sense, too_little));
+        assert!(text.contains("cannot prove that `gap >= 50cm` holds after `walk`"), "{sense}: {text}");
+        assert_eq!(text.contains("gap is read as"), too_little == "54cm", "{text}");
+    }
+    // What is worked out from a reading is as wrong as the reading, and effects change what is there.
+    let proved = |lines: &str| {
+        check(&tiny(&format!(
+            "sense x: ratio in 0..100 give or take 2 drift 0 var seen: ratio in 0..100 = 0 start when x >= 50 {lines}"
+        )))
+        .is_proved()
+    };
+    assert!(proved("action note { seen = x } invariant i { assert seen <= x + 2 }"));
+    assert!(!proved("action note { seen = x } invariant i { assert seen <= x + 1 }"));
+    assert!(!proved("action note { seen = x } invariant i { assert seen >= x - 1 when seen > 0 }"));
+    assert!(proved("action halve { x -= x / 2 } invariant i { assert x >= 0 }"));
+    // Half of a reading that is 2 too much is 1 too much.
+    assert!(proved("action halve requires x >= 50 { x -= x / 2 } invariant i { assert x >= 23 }"));
+    assert!(!proved("action halve requires x >= 50 { x -= x / 2 } invariant i { assert x >= 24 }"));
+}
+
+#[test]
+fn a_start_condition_and_a_fallback_use_the_reading() {
+    let start = |least: u32| check(&tiny(&format!(
+        "sense x: ratio in 0..100 give or take 2 drift 0 start when x >= {least} invariant i {{ assert x >= 50 }}"
+    )));
+    assert!(start(52).is_proved(), "{:?}", start(52).diagnostics);
+    assert!(!start(51).is_proved());
+    // Both reflexes see the same reading, so there is always one that fits.
+    let order = |first: &str| {
+        format!("agent A {{ state: observed.seeing intent: aligned.careful
+           sense x: ratio in 0..100 give or take 2 drift 1
+           start when x >= 40
+           reflex up requires x <= {first} {{ x += 5 }}
+           reflex down requires x >= 30 {{ x -= 5 }}
+           fallback up else down
+           invariant i {{ assert x >= 20 }} }}")
+    };
+    assert!(check(&order("30")).is_proved(), "{}", messages(&order("30")));
+    let text = messages(&order("29"));
+    assert!(text.contains("there are situations in which no fallback is allowed"), "{text}");
+    // An invariant is about what is there, so it excludes less of what can be read.
+    let alone = |least: u32| check(&order("30").replace("up requires x <= 30", "up requires x <= 0").replace("x >= 30 { x -= 5 }", &format!("x >= {least} {{}}")).replace("x >= 20", "x >= 0"));
+    assert!(!alone(1).is_proved());
+}
+
+#[test]
+fn mistakes_with_errors_are_explained() {
+    for (sense, expected) in [
+        ("give or take -2cm drift 3cm", "how far a reading can be off is a size, so it cannot be negative"),
+        ("give or take 2kg drift 3cm", "expected length, found mass"),
+        ("give or take gap drift 3cm", "gap"),
+        ("give 2cm drift 3cm", "expected `or`"),
+        ("give or 2cm drift 3cm", "expected `take`"),
+        ("drift 3cm give or take 2cm", "write how far a reading can be off before the `drift`"),
+        ("give or take 2cm give or take 2cm drift 3cm", "said once"),
+    ] {
+        let text = messages(&unsure(sense, "60cm"));
+        assert!(text.contains(expected), "{sense}: expected `{expected}` in:\n{text}");
+    }
+    let text = messages(&tiny("var x: ratio in 0..5 give or take 1 = 0"));
+    assert!(text.contains("found `give`"), "{text}");
+}
+
+/// An agent that only its fallback can get stuck still gets the warning.
+#[test]
+fn an_agent_with_errors_can_get_stuck() {
+    let stuck = |error: &str| format!("agent A {{ state: observed.seeing intent: aligned.careful
+        sense x: ratio in 0..100 {error} drift 0
+        start when x >= 50
+        action down requires x >= 20 {{ x -= 10 }}
+        action more requires x >= 30 {{ x += 10 }}
+        reflex wait {{}}
+        fallback wait }}");
+    assert!(messages(&stuck("")).contains("can get stuck"), "{}", messages(&stuck("")));
+    assert!(messages(&stuck("give or take 2")).contains("can get stuck"), "{}", messages(&stuck("give or take 2")));
+}
+
+#[test]
+fn a_reflex_can_ask_for_a_reading() {
+    let asks = |line: &str| tiny(&format!("sense x: ratio in 0..5 drift 1 var seen: ratio in 0..5 = 0 {line}"));
+    for line in [
+        "reflex firm requires x is sensed {} reflex keep {} fallback firm else keep",
+        "reflex firm requires x >= 1 and x is sensed and x <= 4 {} reflex keep {} fallback firm else keep",
+        "reflex firm requires everything is sensed {} reflex keep {} fallback firm else keep",
+    ] {
+        let text = messages(&asks(line));
+        assert!(check(&asks(line)).is_proved() && text.is_empty(), "{line}: {text}");
+    }
+    for (line, expected) in [
+        ("reflex firm requires seen is sensed {} reflex keep {} fallback firm else keep", "`seen` is a `var`, so its value is always there"),
+        ("reflex firm requires z is sensed {} reflex keep {} fallback firm else keep", "unknown name `z`"),
+        ("reflex firm requires x + 1 is sensed {} reflex keep {} fallback firm else keep", "ask about one reading at a time"),
+        ("reflex firm requires x is sensed {} fallback firm", "nothing says what happens otherwise"),
+        ("action go requires x is sensed {}", "An `action` never runs while a reading is missing"),
+        ("invariant i { assert x is sensed }", "can only stand in the `requires` of a `reflex`"),
+        ("guard x is sensed", "can only stand in the `requires` of a `reflex`"),
+        // It adds nothing to what is known in a proof.
+        ("reflex firm requires everything is sensed { seen += 1 } reflex keep {} fallback firm else keep", "cannot prove that `seen <= 5`"),
+    ] {
+        let text = messages(&asks(line));
+        assert!(text.contains(expected), "{line}: expected `{expected}` in:\n{text}");
+    }
+}
+
+/// None of the new words is reserved.
+#[test]
+fn give_take_and_everything_are_still_names() {
+    let src = "const take = 1
+        agent A { state: observed.seeing intent: aligned.careful
+          sense give: ratio in 0..take give or take take drift take
+          sense everything: ratio in 0..5 drift 1
+          var sensed: ratio in 0..5 = 0
+          reflex or requires everything is sensed and sensed >= 0 {}
+          reflex keep {}
+          fallback or else keep }";
+    let report = check(src);
+    assert!(report.is_proved(), "{}", messages(src));
+    let asked = &report.program.unwrap().agents[0].actions[0].requires;
+    assert!(asked.iter().all(|c| c.sensed != Some(muni_compiler::model::Sensed::Everything)), "{asked:?}");
 }
