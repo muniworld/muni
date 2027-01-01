@@ -1,6 +1,6 @@
 # RFC 0015: What a reading says
 
-Status: proposed
+Status: accepted in part. `give or take` and `is sensed` are implemented in the version after 0.3.3. What the record says about influence (the second part of the proposal) is not accepted and not implemented.
 
 ## Problem
 
@@ -76,7 +76,7 @@ sense gap: length in 0m..5m give or take 2cm drift 3cm
 - The error can be another one at every tick. So the runtime lets a reading move by the `drift` and twice the error before it reports a broken assumption.
 - Without `give or take` everything stays as it is. It is a promise by whoever writes the program, like `drift`, and no proof can check it.
 
-**2. The runtime can say how much influence the uncertainty had.**
+**2. The runtime can say how much influence the uncertainty had.** *(Not accepted.)*
 
 If somebody asks for it, the runtime repeats each decision with every reading at both ends of its error, and the record names the readings that would have changed it:
 
@@ -101,8 +101,9 @@ fallback hold_firmly else keep
 - `gap is sensed` is true if a reading came at this tick and lies in its range. `everything is sensed` asks for all readings, in a team those of all members.
 - It does not say that the reading is right. An earlier draft said `is known`, and that promised too much.
 - It can only stand in the `requires` of a `reflex`. Anything else does not run while a reading is missing, so there it is an error that says so.
-- What should happen without a reading stands after `else`.
+- What should happen without a reading stands after `else`. So the last reflex of a `fallback` line cannot ask: it also runs when its `requires` is false.
 - A reflex that comes after one with `is sensed` gets no warning that it can never have its turn.
+- Members of a team that link a sensor get the same reading, so they have to write the same `give or take`.
 
 None of the new words is reserved. Each of the three forms is an error today, so no existing program changes its meaning.
 
@@ -118,10 +119,10 @@ What stays as it is: if a sensor is off by more than it was said to be, nothing 
 
 ## What was tried
 
-Nothing of the new syntax is implemented yet. With the compiler of today:
+Before anything was implemented:
 
-- All three forms are errors, so they are free to get a meaning.
-- The proof for `give or take` was written by hand, with a `relation` between what is there and what is read. The compiler rejects it with 54 cm and proves it with 55 cm. Such a program cannot run outside of a simulator, because nobody can sense what is really there. That is what the new words are for.
+- All three forms were errors, so they were free to get a meaning.
+- The proof for `give or take` was written by hand, with a `relation` between what is there and what is read. The compiler rejected it with 54 cm and proved it with 55 cm. Such a program cannot run outside of a simulator, because nobody can sense what is really there. That is what the new words are for.
 - In 20 simulated walks of 1,000 ticks, with a reading that can be off by up to 2 cm:
 
 | | Nearest, really | Ticks nearer than 50 cm | Average distance |
@@ -137,6 +138,13 @@ Nothing of the new syntax is implemented yet. With the compiler of today:
 - The robot on the tilted board was simulated as described.
 - The condition that is always true was measured with the robot that lends an arm: with weak brakes it caught 66% of the stumbles instead of 28%, and it broke no rule when readings were missing.
 
+With the implementation:
+
+- The compiler rejects the robot with 54 cm and proves it with 55 cm, as worked out by hand.
+- 500 random programs with two sensors that can be off, a relation, a `drift` that depends on the situation, and amounts and fallbacks that use the readings. Those that were proved ran in 20 worlds each, which keep what is there apart from what they show and share no code with the runtime. No promise was broken about what is there, and there was no false alarm. The same was done with 200 teams.
+- This found one mistake on the way: a quantity that stops at the end of its range can still be read a little away from it, and the runtime called that a broken assumption.
+- [`examples/balance.muni`](../examples/balance.muni) is the robot on the tilting board, with errors, a third sensor and `is sensed`.
+
 ## Alternatives
 
 - **Only describe it in the manual**: room by hand, two limits, and the condition that is always true. It costs nothing. But the room is larger than needed, and what the numbers are for stays hidden.
@@ -148,5 +156,3 @@ Nothing of the new syntax is implemented yet. With the compiler of today:
 
 - **Should the error be able to depend on the situation**, like `drift`? Many sensors are worse the further away something is.
 - **Should a rule be able to ask whether an uncertainty could tip its decision**, for example to look again before it acts?
-- **Is the influence in the record part of this, or a separate step?** It adds a field to the format that others read.
-- **Is `everything is sensed` needed**, or is one reading at a time enough? It saves a team from sharing readings only to ask about them.

@@ -124,16 +124,18 @@ impl<'a> TeamExecutor<'a> {
         }
         let exact: Option<Vec<Rat>> = values.iter().copied().collect();
         let invariants_hold = exact.is_some_and(|v| {
-            self.team.asserts.iter().all(|a| kept(a, &self.last, &v))
+            self.team.asserts.iter().all(|a| kept(joint, a, &self.last, &v))
         });
         // One broken assumption is enough: the proof is about all of them together.
         let covered = invariants_hold && records.iter().all(|r| r.breaches.is_empty() && r.invariants_hold);
+
+        let everything = self.members.iter().all(Executor::senses_everything);
 
         self.shorten();
 
         let mut together = Command { action: String::new(), args: vec![], expected: vec![] };
         for (((m, ex), view), record) in self.team.members.iter().zip(&mut self.members).zip(&mut views).zip(&mut records) {
-            ex.finish(view, &mut Whose(&m.name, &mut *intuition), record, covered)?;
+            ex.finish(view, &mut Whose(&m.name, &mut *intuition), record, covered, everything)?;
             let Some(c) = view.command.take() else { continue };
             if !together.action.is_empty() {
                 together.action.push_str(" + ");

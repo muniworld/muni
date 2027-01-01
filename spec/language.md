@@ -81,6 +81,13 @@ var torque.limit: torque in 0Nm..20Nm = 8Nm
   ```
 
   The conditions after `when` are about sensed quantities.
+- `give or take` says how far a reading can be off, in either direction, and it comes before `drift`:
+
+  ```muni
+  sense gap: length in 0m..5m give or take 2cm drift 3cm
+  ```
+
+  Then one name stands for two things. **Every promise is about what is really there**: an `invariant` has to hold for every distance that fits the reading, and `drift`, `relation` and the effects of an action say how the real distance changes. **Every decision uses the reading**, because there is nothing else: `when`, `requires`, `start`, `prefer`, and whatever an action or an `intend` works out. To keep 50 cm with a drift of 3 cm, `requires gap >= 53cm` is not enough any more, and 55 cm are. The error can be another one at every tick, and the runtime allows for that. Without `give or take` a reading counts as exact.
 - `var` belongs to the agent. If it has a range, staying inside is proved like an invariant.
 - A name can have dots, and can look like a call. `distance(self, human)` is one name, not a computation.
 
@@ -105,6 +112,8 @@ A relation says how sensed quantities belong together. No reading is the true on
 - `relation` and `assume` are not reserved words.
 
 [`examples/kettle.muni`](../examples/kettle.muni) uses a relation and a drift that depends on the situation.
+
+A reading also says little without what it is measured against. The ankle of a robot only knows how far it leans against the ground. On a board that is tilted back by 10 degrees, a robot that leans forward by 10 degrees is upright. So write the promise about both, as in `assert ankle + board <= 7deg`, and let a relation compare them with a sensor that measures it another way. [`examples/balance.muni`](../examples/balance.muni) does that.
 
 ### Start
 
@@ -138,6 +147,7 @@ fallback retreat
 - An `action` has an `aligned` intent, by default the agent's. A `reflex` has a `reflex` state and no parameters.
 - `fallback` names a reflex that runs whenever nothing else can. It has to be allowed in every situation that the ranges and invariants allow.
 - If no single reflex fits every situation, name several in an order, as in `fallback heat else cool else wait`. The first one whose `requires` is true runs, and it is proved that there always is one. See [`examples/heat_pump.muni`](../examples/heat_pump.muni).
+- A `reflex` can ask whether there is a reading at all, as in `reflex firm requires lean >= 30% and gap is sensed`. That is true if a value came at this tick and lies in its range. It does not say that the value is right, which is what `give or take` is about. `everything is sensed` asks for all readings, in a team those of all members. What happens without them stands after `else`, as in `fallback firm else keep`. Nothing but a reflex can ask, because nothing else runs while a reading is missing.
 - If there are several `fallback` lines, each picks one reflex, and those run together. So the reflexes of different lines cannot change the same quantity.
 
 ### Guards
@@ -296,6 +306,7 @@ team Garage {
 - `agent left: Charger` gives a member its name in the team. Several members can be the same agent. All of them need the same `tick`.
 - `link` says that quantities of different members are the same thing. A `var` can be linked with what others `sense`: they see the value it had at the beginning of the tick. Its range must lie within theirs.
 - Members that all `sense` a thing can link it too, as in `link left.gap = right.gap drift 0.1m`. Their effects on it add up, and `drift` is how far it moves without any of them. It can name a direction here too, but it cannot depend on the situation.
+- All of them get the same reading, so they need the same `give or take`.
 - One `link` can join more than two, as in `link a.gap = b.gap = c.gap drift 0m`.
 - A team can also have `start when` conditions.
 
@@ -340,7 +351,7 @@ This list is closed: programs and engines cannot add their own states. [RFC 0004
 
 ## One tick
 
-1. Read every `sense` quantity, and check it against its range, the drift since the last tick and the relations.
+1. Read every `sense` quantity, and check it against its range, the drift since the last tick and the relations. If readings can be off, only what no real value could explain counts as broken.
 2. Find the rules whose conditions are true and whose cues match with at least `confidence`.
 3. Sort the suggestions by confidence. Conditions without a cue count as fully certain. Hand-written rules come before symbols, and otherwise the order in the file decides.
 4. Run the first suggestion whose amounts are in range and whose `requires` is true. Amounts with `about` are worked out here. If the intuition layer reported a `risk` state, only reflexes are considered.

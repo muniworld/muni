@@ -17,6 +17,8 @@ pub enum Var {
     Param(usize),
     /// What the environment adds to a sensed quantity during one tick.
     Drift(usize),
+    /// How much more a sensor shows than what is there, before the action.
+    Error(usize),
 }
 
 /// `sum(coefficient * variable) + constant`. Zero coefficients are not stored.

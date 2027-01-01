@@ -89,6 +89,7 @@ Muni is not only for robots. Each of these is a complete program that you can ru
 | :--- | :--- |
 | [A robot near a person](examples/observer.muni) | It never comes closer than 0.8 m |
 | [A robot that walks with somebody](examples/follower.muni) | It never comes closer than 0.5 m, and otherwise walks as fast as that allows |
+| [A robot on a tilting board](examples/balance.muni) | It never leans more than 7 degrees, although none of its sensors is exact |
 | [A gripper](examples/gripper.muni) | It holds fragile things with at most 5 N |
 | [A shared room](examples/room.muni) | It stays between 18 and 25 °C, while people's comfort decides the rest |
 | [A heat pump](examples/heat_pump.muni) | The room stays between 18 and 26 °C, although the compressor always gets its rest |

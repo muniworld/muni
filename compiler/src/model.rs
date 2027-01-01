@@ -80,6 +80,8 @@ pub struct Quantity {
     pub dim: Dim,
     pub kind: Kind,
     pub range: Option<(Rat, Rat)>,
+    /// How far a reading can be off, in either direction. Zero for a `var`.
+    pub error: Rat,
     /// More limits on the drift, each only in some situations.
     pub limits: Vec<Limit>,
     pub span: Span,
@@ -112,11 +114,22 @@ pub struct Condition {
     pub atom: Atom,
     pub text: String,
     pub span: Span,
+    /// Set if it asks whether a reading is there. The atom is then true for every reading.
+    pub sensed: Option<Sensed>,
+}
+
+/// What an `is sensed` is about.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Sensed {
+    /// The quantity in the atom.
+    This,
+    /// Every reading, also those of the rest of a team.
+    Everything,
 }
 
 impl Condition {
     pub fn rename(&self, f: impl Fn(Var) -> Var) -> Option<Condition> {
-        Some(Condition { atom: self.atom.rename(f)?, text: self.text.clone(), span: self.span })
+        Some(Condition { atom: self.atom.rename(f)?, text: self.text.clone(), span: self.span, sensed: self.sensed })
     }
 }
 
@@ -446,7 +459,22 @@ impl Cx<'_> {
         };
         let expr = a.lin.sub(&b.lin).ok_or_else(|| overflow(span))?;
         let text = c.text.clone().unwrap_or_else(|| source_of(self.src, span));
-        Ok(Condition { atom: Atom::new(expr, rel), text, span })
+        Ok(Condition { atom: Atom::new(expr, rel), text, span, sensed: None })
+    }
+    /// `gap is sensed`. It is the same as a comparison with the lower end of the range:
+    /// true for every possible reading, and not true without one.
+    fn sensed(&self, n: &Name) -> R<Condition> {
+        let text = format!("{} is sensed", n.text);
+        if n.text == "everything" && !self.quantities.iter().any(|q| q.name == n.text) {
+            return Ok(Condition { atom: Atom::new(Lin::default(), Rel::Ge), text, span: n.span, sensed: Some(Sensed::Everything) });
+        }
+        let i = self.find_quantity(n)?;
+        let (Kind::Sense { .. }, Some((lo, _))) = (&self.quantities[i].kind, self.quantities[i].range) else {
+            return Err(Diagnostic::error(n.span, format!("`{}` is a `var`, so its value is always there", n.text))
+                .help("only a `sense` can be missing"));
+        };
+        let atom = Atom::ge(&Lin::var(Var::Now(i)), &Lin::constant(lo)).ok_or_else(|| overflow(n.span))?;
+        Ok(Condition { atom, text, span: n.span, sensed: Some(Sensed::This) })
     }
     pub fn conditions(&self, cs: &[ast::Compare]) -> R<Vec<Condition>> {
         cs.iter().map(|c| self.condition(c)).collect()
@@ -507,7 +535,7 @@ impl Cx<'_> {
         Ok((pieces.into_iter())
             .map(|(expr, mut sector, piece)| {
                 sector.extend(when.iter().cloned());
-                one(Condition { atom: Atom::new(expr, rel), text: text.clone(), span: a.claim.span() }, sector, Some(Box::new(piece)))
+                one(Condition { atom: Atom::new(expr, rel), text: text.clone(), span: a.claim.span(), sensed: None }, sector, Some(Box::new(piece)))
             })
             .collect())
     }
@@ -577,7 +605,7 @@ impl Cx<'_> {
             let mut when = vec![];
             if let Some(m) = &moving {
                 for atom in [Atom::ge(m, &Lin::constant(*from)), Atom::ge(&Lin::constant(*to), m)] {
-                    when.push(Condition { atom: atom.ok_or_else(too_large)?, text: String::new(), span });
+                    when.push(Condition { atom: atom.ok_or_else(too_large)?, text: String::new(), span, sensed: None });
                 }
             }
             let claims = self.directed(&waves, limit, &reference, moving.as_ref(), (*from, *to), apart).ok_or_else(too_large)?;
@@ -684,7 +712,7 @@ impl Cx<'_> {
                         }
                         fallbacks.push(names);
                     }
-                    Item::Sense { name, ty, range, drift } => {
+                    Item::Sense { name, ty, range, error, drift } => {
                         let dim = self.ty(ty)?;
                         let range = Some(self.range(range, dim)?);
                         // Several limits without a condition all apply, so the tightest counts.
@@ -701,13 +729,20 @@ impl Cx<'_> {
                                 down: least(so_far.down, limit.down).ok_or_else(|| overflow(d.span))?,
                             });
                         }
-                        self.add_quantity(name, dim, Kind::Sense { drift: always }, range)?;
+                        let error = match error {
+                            None => Rat::ZERO,
+                            Some(e) => self.constant_of(e, dim).and_then(|v| match v.is_neg() {
+                                true => Err(Diagnostic::error(e.span(), "how far a reading can be off is a size, so it cannot be negative")),
+                                false => Ok(v),
+                            })?,
+                        };
+                        self.add_quantity(name, dim, Kind::Sense { drift: always }, range, error)?;
                     }
                     Item::Var { name, ty, range, init } => {
                         let dim = self.ty(ty)?;
                         let range = range.as_ref().map(|r| self.range(r, dim)).transpose()?;
                         let init = self.constant_of(init, dim)?;
-                        self.add_quantity(name, dim, Kind::Var { init }, range)?;
+                        self.add_quantity(name, dim, Kind::Var { init }, range, Rat::ZERO)?;
                     }
                     _ => {}
                 }
@@ -740,11 +775,11 @@ impl Cx<'_> {
 
         let mut actions: Vec<Action> = vec![];
         for (item, span) in &items {
-            if let Item::Action { reflex, name, params, intent: own, requires, effects } = item {
+            if let Item::Action { reflex, name, params, intent: own, requires, sensed, effects } = item {
                 if actions.iter().any(|x| x.name == name.text) {
                     errors.push(duplicate(name));
                 }
-                let r = self.action(*reflex, name, params, own.as_ref(), requires, effects, intent, *span);
+                let r = self.action(*reflex, name, params, own.as_ref(), (requires, sensed), effects, intent, *span);
                 self.params.clear();
                 match r {
                     Ok(x) => actions.push(x),
@@ -808,6 +843,12 @@ impl Cx<'_> {
                         .help("no intuition layer has a say in the fallback, so it must be a `reflex`"));
                 }
                 line.push(Turn { reflex, name: f.name.clone(), requires: f.requires.clone(), span: n.span });
+            }
+            if let Some(t) = line.last() {
+                if let Some(c) = t.requires.iter().find(|c| c.sensed.is_some()) {
+                    return Err(Diagnostic::error(t.span, format!("`{}` needs `{}`, and nothing says what happens otherwise", t.name, c.text))
+                        .help("the last reflex of a `fallback` also runs when its `requires` is false. Add one behind it, as in `else wait`"));
+                }
             }
             for (a, b) in out.lines.iter().flatten().flat_map(|a| line.iter().map(move |b| (a, b))) {
                 let (x, y) = (&actions[a.reflex], &actions[b.reflex]);
@@ -925,11 +966,11 @@ impl Cx<'_> {
         Ok(())
     }
 
-    fn add_quantity(&mut self, n: &Name, dim: Dim, kind: Kind, range: Option<(Rat, Rat)>) -> R<()> {
+    fn add_quantity(&mut self, n: &Name, dim: Dim, kind: Kind, range: Option<(Rat, Rat)>, error: Rat) -> R<()> {
         if self.quantities.iter().any(|q| q.name == n.text) || self.consts.contains_key(&n.text) {
             return Err(duplicate(n));
         }
-        self.quantities.push(Quantity { name: n.text.clone(), dim, kind, range, limits: vec![], span: n.span });
+        self.quantities.push(Quantity { name: n.text.clone(), dim, kind, range, error, limits: vec![], span: n.span });
         Ok(())
     }
 
@@ -940,7 +981,7 @@ impl Cx<'_> {
         name: &Name,
         params: &[ast::Param],
         own: Option<&Name>,
-        requires: &[ast::Compare],
+        (requires, sensed): (&[ast::Compare], &[Name]),
         effects: &[ast::Effect],
         default: IntentState,
         span: Span,
@@ -966,7 +1007,10 @@ impl Cx<'_> {
             let (lo, hi) = self.range(&p.range, dim)?;
             self.params.push(Param { name: p.name.text.clone(), dim, lo, hi });
         }
-        let requires = self.conditions(requires)?;
+        let mut requires = self.conditions(requires)?;
+        for n in sensed {
+            requires.push(self.sensed(n)?);
+        }
         let mut out: Vec<Effect> = vec![];
         for e in effects {
             let target = self.find_quantity(&e.target)?;

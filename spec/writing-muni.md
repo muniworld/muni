@@ -171,9 +171,11 @@ These need version 0.3.3 of the compiler. `muni --version` tells you which one y
 - `relation gauges { assume a - b <= 1Nm }` says how sensed quantities belong together.
 - `assert size(left at 0deg + right at 120deg) <= 17A` limits what results when waves meet.
 
-This one needs the version after 0.3.3:
+These need the version after 0.3.3:
 
 - `intend walk(about (gap - 1m) / 1s)` runs with the allowed value nearest to what is asked for. Use it instead of a list of smaller and smaller numbers. If only negative values are allowed, the nearest one is negative, so give each direction its own action if that would be wrong. The `requires` has to compare that parameter with `<=` or `>=`.
+- `sense gap: length in 0m..5m give or take 2cm drift 3cm` says how far a reading can be off. The invariants are then about the real gap, and every `requires` needs that much more room. Ask the person how exact their sensor is, and do not make the number up.
+- `reflex firm requires lean >= 30% and gap is sensed {}` runs only if there is a reading. `everything is sensed` asks for all of them. Put what happens without it after `else` in the `fallback`. Only a `reflex` can ask this.
 
 ## Before you hand it over
 

@@ -131,7 +131,7 @@ const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls)
 let ask, seed = 1, last = null;
 
 /* The editor: a colored copy of the text under a transparent one. */
-const token = /(\/\/.*)|("[^"\n]*")|\b(drift\s+(?:up|down)(?=\s+[\w(])|(?:up|down)(?=\s+[\d(])|last(?=\s+(?!(?:when|and|assert)\b)[A-Za-z_])|relation(?=\s+\w+\s*\{)|assume(?=\s+[\w(-])|size(?=\([^()]*\sat\s)|at(?=\s+[\w(-])|(?<=[(,]\s*)about(?=\s+[\w(])|agent|team|part|link|state|intent|tick|confidence|sense|var|const|start|when|action|reflex|fallback|else|requires|and|is|sensed|with|perceive|symbol|intend|invariant|assert|goal|prefer|guard|use|in|drift|gently|calmly|firmly)\b|\b(\d+(?:\.\d+)?(?:[A-Za-z%][A-Za-z0-9/]*|%)?)/g;
+const token = /(\/\/.*)|("[^"\n]*")|\b(drift\s+(?:up|down)(?=\s+[\w(])|(?:up|down)(?=\s+[\d(])|last(?=\s+(?!(?:when|and|assert)\b)[A-Za-z_])|relation(?=\s+\w+\s*\{)|assume(?=\s+[\w(-])|size(?=\([^()]*\sat\s)|at(?=\s+[\w(-])|(?<=[(,]\s*)about(?=\s+[\w(])|give\s+or\s+take(?=\s+[\w(])|agent|team|part|link|state|intent|tick|confidence|sense|var|const|start|when|action|reflex|fallback|else|requires|and|is|sensed|with|perceive|symbol|intend|invariant|assert|goal|prefer|guard|use|in|drift|gently|calmly|firmly)\b|\b(\d+(?:\.\d+)?(?:[A-Za-z%][A-Za-z0-9/]*|%)?)/g;
 function paint(bad) {
   const text = $('source').value, out = document.createDocumentFragment();
   const starts = [0]; for (let i = 0; i < text.length; i++) if (text[i] === '\n') starts.push(i + 1);

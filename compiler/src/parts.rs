@@ -218,10 +218,11 @@ impl Values {
     }
     fn item(&self, item: &Item) -> Item {
         match item {
-            Item::Sense { name, ty, range, drift } => Item::Sense {
+            Item::Sense { name, ty, range, error, drift } => Item::Sense {
                 name: self.quantity(name),
                 ty: self.plain(ty),
                 range: self.range(range),
+                error: self.exprs(error),
                 drift: (drift.iter())
                     .map(|d| Drift { up: self.exprs(&d.up), down: self.exprs(&d.down), when: self.compares(&d.when), span: d.span })
                     .collect(),
@@ -234,7 +235,7 @@ impl Values {
             },
             Item::Start(c) => Item::Start(self.compares(c)),
             Item::Guard(c) => Item::Guard(self.compares(c)),
-            Item::Action { reflex, name, params, intent, requires, effects } => Item::Action {
+            Item::Action { reflex, name, params, intent, requires, sensed, effects } => Item::Action {
                 reflex: *reflex,
                 name: self.plain(name),
                 params: (params.iter())
@@ -242,6 +243,7 @@ impl Values {
                     .collect(),
                 intent: intent.as_ref().map(|n| self.plain(n)),
                 requires: self.compares(requires),
+                sensed: sensed.iter().map(|n| self.quantity(n)).collect(),
                 effects: (effects.iter())
                     .map(|e| Effect { target: self.quantity(&e.target), op: e.op, value: self.expr(&e.value) })
                     .collect(),

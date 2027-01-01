@@ -1,5 +1,5 @@
-use muni_compiler::linear::{Lin, Var};
-use muni_compiler::model::{Action, Agent, Assert, Condition, Drift, Intend, Kind, Rule, RuleTrigger};
+use muni_compiler::linear::{Atom, Lin, Rel, Var};
+use muni_compiler::model::{Action, Agent, Assert, Condition, Drift, Intend, Kind, Rule, RuleTrigger, Sensed};
 use muni_compiler::{Domain, IntentState, Rat, Report};
 use muni_interfaces::{
     CandidateRecord, Command, CueQuery, CueRecord, IntuitionLayer, TickRecord, Verdict, World,
@@ -86,7 +86,7 @@ impl<'a> Executor<'a> {
         if let Some(c) = agent.start.iter().find(|c| !holds(c, &values, &[])) {
             return Err(StartError::NotReady(c.text.clone()));
         }
-        if let Some(r) = agent.relations.iter().find(|r| !kept(r, &values, &values)) {
+        if let Some(r) = agent.relations.iter().find(|r| !kept(agent, r, &values, &values)) {
             return Err(StartError::NotReady(r.claim.text.clone()));
         }
         let n = agent.quantities.len();
@@ -113,8 +113,14 @@ impl<'a> Executor<'a> {
         let mut record = self.begin(world);
         let covered = record.breaches.is_empty() && record.invariants_hold;
         shorten(self.agent, &self.last, &mut self.values);
-        self.finish(world, intuition, &mut record, covered)?;
+        let everything = self.senses_everything();
+        self.finish(world, intuition, &mut record, covered, everything)?;
         Ok(record)
+    }
+
+    /// Whether every reading is there.
+    pub(crate) fn senses_everything(&self) -> bool {
+        !self.unknown.contains(&true)
     }
 
     /// The first half of a tick: takes new readings and checks them.
@@ -128,19 +134,21 @@ impl<'a> Executor<'a> {
         record.values =
             agent.quantities.iter().zip(values).map(|(q, v)| (q.name.clone(), v.to_f64())).collect();
         record.invariants_hold =
-            agent.asserts.iter().all(|a| kept(a, &self.last, values));
+            agent.asserts.iter().all(|a| kept(agent, a, &self.last, values));
         record.goal_gap = goal_gap(agent, values);
         record
     }
 
     /// The second half: picks an action and carries it out. Outside the proof's
-    /// assumptions it is not `covered`, and only the fallback is acceptable.
+    /// assumptions it is not `covered`, and only the fallback is acceptable. `everything`
+    /// says whether no reading is missing, in a team not even one of another member.
     pub(crate) fn finish(
         &mut self,
         world: &mut dyn World,
         intuition: &mut dyn IntuitionLayer,
         record: &mut TickRecord,
         covered: bool,
+        everything: bool,
     ) -> Result<(), Halt> {
         let agent = self.agent;
         let values = &self.values;
@@ -181,7 +189,10 @@ impl<'a> Executor<'a> {
         let (action, args) = chosen.unwrap_or_else(|| {
             // Within the assumptions it is proved that one is allowed. Outside of them
             // a value that nobody knows is no reason to do anything.
-            let known = |c: &Condition| !c.atom.expr.terms.keys().any(|v| matches!(v, Var::Now(i) if self.unknown[*i]));
+            let known = |c: &Condition| {
+                (everything || c.sensed != Some(Sensed::Everything))
+                    && !c.atom.expr.terms.keys().any(|v| matches!(v, Var::Now(i) if self.unknown[*i]))
+            };
             (&agent.actions[agent.fallback.pick(|c| known(c) && holds(c, values, &[]))], vec![])
         });
         record.action = action.name.clone();
@@ -220,7 +231,7 @@ impl<'a> Executor<'a> {
         for r in &self.agent.relations {
             // A reading that is missing or impossible was reported already.
             let known = |c: &Condition| c.atom.expr.terms.keys().all(|v| !matches!(v, Var::Now(i) if self.unknown[*i]));
-            if r.when.iter().chain([&r.claim]).all(known) && !kept(r, &self.last, &self.values) {
+            if r.when.iter().chain([&r.claim]).all(known) && !kept(self.agent, r, &self.last, &self.values) {
                 record.breaches.push(format!("`{}` is not true, but `relation {}` assumes it", r.claim.text, r.invariant));
             }
         }
@@ -309,17 +320,22 @@ impl<'a> Executor<'a> {
                         None => range,
                         Some(mut d) => {
                             for l in &q.limits {
+                                // If it is not sure that a limit applies, this is no reason for an alarm.
                                 let mut applies = true;
                                 for c in &l.when {
-                                    applies &= truth(c, &before, &[])?;
+                                    applies &= surely(self.agent, &c.atom, &before, &before)?;
                                 }
                                 if applies {
                                     d = Drift { up: tighter(d.up, l.drift.up)?, down: tighter(d.down, l.drift.down)? };
                                 }
                             }
                             let moved = before[i].add(change)?;
-                            let lo = d.down.map_or(Some(range.0), |d| clamp(moved.sub(d)?, range))?;
-                            let hi = d.up.map_or(Some(range.1), |d| clamp(moved.add(d)?, range))?;
+                            // The last reading can have been too high, and the next one too low. What
+                            // is there stays in the range, and so does every reading.
+                            let (low, high) = (moved.sub(q.error)?, moved.add(q.error)?);
+                            let lo = d.down.map_or(Some(range.0), |d| clamp(low.sub(d)?, range))?;
+                            let hi = d.up.map_or(Some(range.1), |d| clamp(high.add(d)?, range))?;
+                            let (lo, hi) = (clamp(lo.sub(q.error)?, range)?, clamp(hi.add(q.error)?, range)?);
                             (lo, hi)
                         }
                     });
@@ -358,7 +374,6 @@ fn arguments(action: &Action, intend: &Intend, intensity: f64, values: &[Rat]) -
 /// The value of argument `i` that is nearest to the wanted one and may be allowed.
 /// Every `requires` is a line, so it is a lower or an upper limit for one argument.
 fn nearest(action: &Action, values: &[Rat], args: &[Rat], i: usize) -> Option<Rat> {
-    use muni_compiler::linear::Rel;
     let param = &action.params[i];
     let (mut lo, mut hi) = (param.lo, param.hi);
     for c in &action.requires {
@@ -394,7 +409,7 @@ fn eval(e: &Lin, values: &[Rat], args: &[Rat]) -> Option<Rat> {
         Var::Now(i) => values[i],
         Var::Param(i) => args[i],
         // Only invariants look back, and `kept` takes care of them.
-        Var::Next(_) | Var::Last(_) | Var::Drift(_) => Rat::ZERO,
+        Var::Next(_) | Var::Last(_) | Var::Drift(_) | Var::Error(_) => Rat::ZERO,
     })
 }
 
@@ -405,7 +420,6 @@ pub(crate) fn holds(c: &Condition, values: &[Rat], args: &[Rat]) -> bool {
 
 /// `None` if the condition cannot be evaluated exactly.
 fn truth(c: &Condition, values: &[Rat], args: &[Rat]) -> Option<bool> {
-    use muni_compiler::linear::Rel;
     eval(&c.atom.expr, values, args).map(|v| match c.atom.rel {
         Rel::Ge => !v.is_neg(),
         Rel::Gt => v.is_pos(),
@@ -421,17 +435,69 @@ pub(crate) fn tighter(a: Option<Rat>, b: Option<Rat>) -> Option<Option<Rat>> {
     })
 }
 
-/// Whether an invariant is true, given the values one tick earlier.
-pub(crate) fn kept(a: &Assert, last: &[Rat], values: &[Rat]) -> bool {
-    let value = |v| match v {
+/// What an invariant compares, by the readings of this tick and the one before.
+fn compared(a: &Atom, last: &[Rat], values: &[Rat]) -> Option<Rat> {
+    a.expr.eval(|v| match v {
         Var::Now(i) => values[i],
         Var::Last(i) => last[i],
         // The others are never in an invariant.
-        Var::Next(_) | Var::Param(_) | Var::Drift(_) => Rat::ZERO,
-    };
-    let holds = |c: &Condition| c.atom.holds(value).unwrap_or(false);
+        Var::Next(_) | Var::Param(_) | Var::Drift(_) | Var::Error(_) => Rat::ZERO,
+    })
+}
+
+/// How far off that can be, because the readings can be off.
+fn slack(agent: &Agent, a: &Atom) -> Option<Rat> {
+    a.expr.terms.iter().try_fold(Rat::ZERO, |sum, (v, k)| match v {
+        Var::Now(i) | Var::Last(i) => sum.add(agent.quantities[*i].error.mul(if k.is_neg() { k.neg() } else { *k })?),
+        _ => Some(sum),
+    })
+}
+
+/// Whether this is true of everything that fits the readings. `None` if it cannot be
+/// worked out exactly.
+fn surely(agent: &Agent, a: &Atom, last: &[Rat], values: &[Rat]) -> Option<bool> {
+    let (v, off) = (compared(a, last, values)?, slack(agent, a)?);
+    let least = v.sub(off)?;
+    Some(match a.rel {
+        Rel::Ge => !least.is_neg(),
+        Rel::Gt => least.is_pos(),
+        Rel::Eq => v.is_zero() && off.is_zero(),
+    })
+}
+
+/// Whether this is true of anything that fits the readings.
+fn maybe(agent: &Agent, a: &Atom, last: &[Rat], values: &[Rat]) -> Option<bool> {
+    let (v, off) = (compared(a, last, values)?, slack(agent, a)?);
+    let most = v.add(off)?;
+    Some(match a.rel {
+        Rel::Ge => !most.is_neg(),
+        Rel::Gt => most.is_pos(),
+        Rel::Eq => !most.is_neg() && !v.sub(off)?.is_pos(),
+    })
+}
+
+/// Whether an invariant can be true, given the readings one tick earlier. If readings can
+/// be off, it is about what is there, so it is only known to be broken if nothing that
+/// fits the readings keeps it.
+pub(crate) fn kept(agent: &Agent, a: &Assert, last: &[Rat], values: &[Rat]) -> bool {
     // Most pieces of a `size` are about another phase, so ask for that first.
-    !a.when.iter().all(holds) || holds(&a.claim)
+    !a.when.iter().all(|w| surely(agent, &w.atom, last, values).unwrap_or(false))
+        || maybe(agent, &a.claim.atom, last, values).unwrap_or(false)
+}
+
+/// Whether an invariant that was true stays true if a `var` goes from `old` to `new`,
+/// whatever it is that the readings stand for.
+fn stays(agent: &Agent, a: &Assert, last: &[Rat], old: &[Rat], new: &[Rat]) -> Option<bool> {
+    let moved = |a: &Atom| compared(a, last, new)?.sub(compared(a, last, old)?);
+    let change = moved(&a.claim.atom)?;
+    let mut better = change.is_zero() || change.is_pos() && a.claim.atom.rel != Rel::Eq;
+    let mut never = false;
+    for w in &a.when {
+        let change = moved(&w.atom)?;
+        better &= change.is_zero() || change.is_neg() && w.atom.rel != Rel::Eq;
+        never |= !maybe(agent, &w.atom, last, new)?;
+    }
+    Some(better || never || surely(agent, &a.claim.atom, last, new)?)
 }
 
 pub(crate) fn within(v: Rat, (lo, hi): (Rat, Rat)) -> bool {
@@ -465,18 +531,24 @@ pub(crate) fn shorten(agent: &Agent, last: &[Rat], values: &mut [Rat]) {
     }
     let truths = |values: &[Rat]| -> Vec<bool> {
         let ranges = agent.quantities.iter().zip(values).map(|(q, v)| q.range.is_none_or(|r| within(*v, r)));
-        let claims = agent.asserts.iter().chain(&agent.relations).map(|a| kept(a, last, values));
+        let claims = agent.asserts.iter().chain(&agent.relations).map(|a| kept(agent, a, last, values));
         ranges.chain(claims).collect()
     };
+    // If readings can be off, an invariant can look true and not be true any more.
+    let exact = |a: &Assert| a.when.iter().chain([&a.claim]).all(|c| slack(agent, &c.atom).is_some_and(|s| s.is_zero()));
+    let unsure: Vec<&Assert> = agent.asserts.iter().chain(&agent.relations).filter(|a| !exact(a)).collect();
     let before = truths(values);
     for (i, q) in agent.quantities.iter().enumerate() {
         let old = values[i];
         if !matches!(q.kind, Kind::Var { .. }) || !long(old) {
             continue;
         }
+        let so_far = values.to_vec();
         for new in neighbours(old).into_iter().flatten() {
             values[i] = new;
-            if truths(values).iter().zip(&before).all(|(now, was)| *now || !was) {
+            if truths(values).iter().zip(&before).all(|(now, was)| *now || !was)
+                && unsure.iter().all(|a| stays(agent, a, last, &so_far, values).unwrap_or(false))
+            {
                 break;
             }
             values[i] = old;

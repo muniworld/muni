@@ -322,6 +322,15 @@ impl Parser<'_> {
 
     /// `up` and `down` are only special here, and only in front of a size. They stay
     /// free as names, so `drift up` still means a constant that is called `up`.
+    /// How far a reading can be off, as in `give or take 2cm`.
+    fn give_or_take(&mut self) -> R<Option<Expr>> {
+        if !self.eat_word("give") {
+            return Ok(None);
+        }
+        self.expect_word("or")?;
+        self.expect_word("take")?;
+        Ok(Some(self.expr()?))
+    }
     fn drift(&mut self) -> R<Option<Drift>> {
         let start = self.span();
         if !self.eat_word("drift") {
@@ -499,6 +508,10 @@ impl Parser<'_> {
             Tok::Sym("<=") => RelOp::Le,
             Tok::Sym("<") => RelOp::Lt,
             Tok::Sym("==") => RelOp::Eq,
+            _ if self.asks_for_a_reading() => {
+                return Err(self.unexpected(COMPARISON)
+                    .help("`is sensed` can only stand in the `requires` of a `reflex`. Everything else waits while a reading is missing"));
+            }
             _ => return Err(self.unexpected(COMPARISON)),
         };
         self.bump();
@@ -510,6 +523,36 @@ impl Parser<'_> {
             v.push(self.compare()?);
         }
         Ok(v)
+    }
+    /// Comparisons, and the names before each `is sensed`.
+    fn requires(&mut self, reflex: bool) -> R<(Vec<Compare>, Vec<Name>)> {
+        let (mut compares, mut sensed) = (vec![], vec![]);
+        loop {
+            let left = self.expr()?;
+            if self.asks_for_a_reading() {
+                let Expr::Ref(name) = left else {
+                    return Err(Diagnostic::error(left.span(), "expected the name of a sensed quantity")
+                        .help("ask about one reading at a time, as in `gap is sensed and speed is sensed`"));
+                };
+                if !reflex {
+                    return Err(self.unexpected(COMPARISON)
+                        .help("only a `reflex` can ask that. An `action` never runs while a reading is missing"));
+                }
+                self.bump();
+                self.bump();
+                sensed.push(name);
+            } else {
+                compares.push(self.compare_rest(left)?);
+            }
+            if !self.eat_word("and") {
+                return Ok((compares, sensed));
+            }
+        }
+    }
+    fn asks_for_a_reading(&self) -> bool {
+        let follows = |n: usize, word: &str| matches!(self.toks.get(self.pos + n), Some((Tok::Ident(w), _)) if w == word);
+        // `is sensed with "..."` is a cue.
+        self.at_word("is") && follows(1, "sensed") && !follows(2, "with")
     }
     fn range(&mut self) -> R<Range> {
         let lo = self.expr()?;
@@ -655,15 +698,22 @@ impl Parser<'_> {
                 let ty = self.quantity_type(&word, &name)?;
                 self.expect_word("in")?;
                 let range = self.range()?;
+                let error = self.give_or_take()?;
                 let mut drift = vec![];
                 while let Some(d) = self.drift()? {
                     drift.push(d);
+                }
+                if self.at_word("give") {
+                    return Err(self.unexpected("an agent item or `}`").help(match error {
+                        None => "write how far a reading can be off before the `drift`, as in `give or take 2cm drift 3cm`",
+                        Some(_) => "how far a reading can be off is said once",
+                    }));
                 }
                 if self.at("=") {
                     return Err(self.unexpected("an agent item or `}`")
                         .help("a `sense` is measured, so it has no first value. Write `start when` for what is true at the beginning"));
                 }
-                Item::Sense { name, ty, range, drift }
+                Item::Sense { name, ty, range, error, drift }
             }
             "var" => {
                 let name = self.declared(&word)?;
@@ -718,7 +768,7 @@ impl Parser<'_> {
                 let intent = if self.eat(":") {
                     Some(self.intent_state(if word == "reflex" { Domain::Reflex } else { Domain::Aligned })?)
                 } else { None };
-                let requires = if self.eat_word("requires") { self.compares()? } else { vec![] };
+                let (requires, sensed) = if self.eat_word("requires") { self.requires(word == "reflex")? } else { (vec![], vec![]) };
                 if self.at_word("else") {
                     return Err(self.unexpected("`{`").help("what runs next is listed in one `fallback`, as in `fallback retreat else wait`"));
                 }
@@ -741,7 +791,7 @@ impl Parser<'_> {
                     effects.push(Effect { target, op, value: self.expr()? });
                 }
                 self.expect("}")?;
-                Item::Action { reflex: word == "reflex", name, params, intent, requires, effects }
+                Item::Action { reflex: word == "reflex", name, params, intent, requires, sensed, effects }
             }
             "fallback" => {
                 let mut names = vec![self.simple_name("the name of a reflex")?];

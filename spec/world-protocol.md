@@ -50,6 +50,6 @@ If something is wrong the world answers `{"type":"error","message":"..."}`, whic
 
 The proof holds as long as the world behaves as declared. A simulator that does not copy your declarations is how you find out whether it does. Each reading is compared with what the assumptions allow. `ASSUMPTION BROKEN` means that a `drift` is too small, or that an action does not have its stated effect.
 
-Values are rounded to nine decimals. If a `drift` has no room for measurement errors, even those will break it.
+Values are rounded to nine decimals. If a `drift` has no room for measurement errors, even those will break it. Write how far a reading can be off with `give or take`, and it has room for them.
 
 [`bridges/`](../bridges/) has a helper for Python and two worlds to start from. In Rust, implement `World` from [`interfaces/`](../interfaces/).

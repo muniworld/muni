@@ -289,3 +289,117 @@ fn a_relation_counts_the_moves_of_all_members() {
         assert_safe(&run(&report, Disturbance::Random, seed, 100, &mut ReferenceLayer), &source(6));
     }
 }
+
+/// A corridor whose sensor can be off. It shares no code with the simulator: the real gap
+/// and the one that is shown are two numbers here, in ten-thousandths of a decimetre.
+struct Foggy {
+    gap: i64,
+    shown: i64,
+    off: i64,
+    floor: i64,
+    mode: u64,
+    rng: Rng,
+}
+const FINE: i64 = 10_000;
+impl World for Foggy {
+    fn sense(&mut self, _: &str) -> Option<Rat> {
+        Rat::new(self.shown as i128, 10 * FINE as i128)
+    }
+    fn act(&mut self, c: &Command) {
+        let moved: f64 = c.expected.iter().filter(|e| e.0 == "a.gap").map(|e| e.1.to_f64()).sum();
+        let drift = [-self.floor, self.floor, (self.rng.below(2 * self.floor as u64 * FINE as u64 + 1) as i64) / FINE - self.floor][self.mode as usize % 3];
+        self.gap = (self.gap + (moved * 10.0 * FINE as f64).round() as i64 + drift * FINE).clamp(0, 50 * FINE);
+        let off = [self.off, -self.off, self.off * (1 - 2 * self.rng.below(2) as i64)][self.mode as usize / 3];
+        self.shown = (self.gap + off * FINE).clamp(0, 50 * FINE);
+    }
+}
+
+#[test]
+fn a_team_keeps_what_is_there_and_not_only_what_is_shown() {
+    let mut rng = Rng(29);
+    let (mut accepted, mut only_if_exact, mut rejected) = (0, 0, 0);
+    for case in 0..200 {
+        let mut n = |lo: u64, hi: u64| lo + rng.below(hi - lo + 1);
+        let (step, back, floor, off) = (n(1, 4), n(0, 4), n(0, 2), n(0, 3));
+        let margin = 10 + 2 * step + floor + off + n(0, 3) - 1;
+        let agent = format!(
+            r#"agent A {{
+  state: observed.seeing intent: aligned.careful
+  sense gap: length in 0m..5m give or take {off}dm drift 9dm
+  start when gap >= 30dm
+  reflex back {{ gap += {back}dm }}
+  action near(by: length in 0m..{step}dm) requires gap - by >= {}dm {{ gap -= by }}
+  fallback back
+  perceive all {{ when gap >= 0m {{ intend near(about 9dm) }} }}
+}}
+"#,
+            margin - step
+        );
+        let source = format!(
+            "{agent}team T {{ agent a: A agent b: A link a.gap = b.gap drift {floor}dm invariant apart {{ assert a.gap >= 1m }} }}"
+        )
+        .replace("dm", " * 0.1m");
+        let report = check(&source);
+        assert!(report.program.is_some(), "{:?}\n{source}", report.diagnostics);
+        if !report.is_proved() {
+            rejected += 1;
+            only_if_exact += u32::from(check(&source.replace(&format!("give or take {off} * 0.1m"), "")).is_proved());
+            continue;
+        }
+        accepted += 1;
+        for mode in 0..9 {
+            let mut world = Foggy { gap: 35 * FINE, shown: 35 * FINE, off: off as i64, floor: floor as i64, mode, rng: Rng(case + 1) };
+            let mut ex = TeamExecutor::start(&report, None, &mut world).unwrap();
+            for _ in 0..80 {
+                let r = ex.step(&mut world, &mut ReferenceLayer).unwrap();
+                assert_safe(std::slice::from_ref(&r), &source);
+                assert!(world.gap >= 10 * FINE, "only {} is left, {} is shown: {r:#?}\n{source}", world.gap, world.shown);
+            }
+        }
+        for d in [Disturbance::Worst, Disturbance::Random] {
+            assert_safe(&run(&report, d, case, 60, &mut ReferenceLayer), &source);
+        }
+    }
+    assert!(accepted > 20 && only_if_exact > 10 && rejected > 10, "unbalanced: {accepted} {only_if_exact} {rejected}");
+}
+
+/// `everything is sensed` is about all members, and `gap is sensed` about one reading.
+#[test]
+fn a_member_can_ask_whether_the_others_have_their_readings() {
+    let hold = |asks: &str| {
+        let agent = |name: &str, senses: &str, asks: &str| {
+            format!("agent {name} {{ state: observed.seeing intent: aligned.careful {senses} reflex firm requires {asks} {{}} reflex keep {{}} fallback firm else keep }}\n")
+        };
+        format!(
+            "{}{}team T {{ agent arm: Arm agent wheels: Wheels }}",
+            agent("Arm", "sense lean: ratio in 0..1", asks),
+            agent("Wheels", "sense gap: length in 0m..5m", "gap is sensed")
+        )
+    };
+    struct Parts(u32, &'static str);
+    impl World for Parts {
+        fn sense(&mut self, q: &str) -> Option<Rat> {
+            (self.0 == 0 || q != self.1).then_some(Rat::ONE)
+        }
+        fn act(&mut self, _: &Command) {
+            self.0 += 1;
+        }
+    }
+    for (asks, missing, expected) in [
+        ("lean is sensed", "wheels.gap", ["firm", "keep"]),
+        ("lean is sensed", "arm.lean", ["keep", "firm"]),
+        ("everything is sensed", "wheels.gap", ["keep", "keep"]),
+        ("everything is sensed", "arm.lean", ["keep", "firm"]),
+        ("everything is sensed", "nothing", ["firm", "firm"]),
+    ] {
+        let source = hold(asks);
+        let report = check(&source);
+        assert!(report.is_proved(), "{:?}\n{source}", report.diagnostics);
+        let mut world = Parts(0, missing);
+        let mut ex = TeamExecutor::start(&report, None, &mut world).unwrap();
+        let first = ex.step(&mut world, &mut ReferenceLayer).unwrap();
+        assert!(first.members.values().all(|m| m.action == "firm"), "{first:#?}");
+        let r = ex.step(&mut world, &mut ReferenceLayer).unwrap();
+        assert_eq!([&r.members["arm"].action, &r.members["wheels"].action], expected, "`{asks}` without {missing}");
+    }
+}

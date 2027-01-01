@@ -167,14 +167,24 @@ pub enum Item {
     Intent(Name),
     Tick(Expr),
     Confidence(Expr),
-    Sense { name: Name, ty: Name, range: Range, drift: Vec<Drift> },
+    /// `error` is what stands after `give or take`.
+    Sense { name: Name, ty: Name, range: Range, error: Option<Expr>, drift: Vec<Drift> },
     Var { name: Name, ty: Name, range: Option<Range>, init: Expr },
     Start(Vec<Compare>),
     /// Also required by every action that does not change what it is about.
     Guard(Vec<Compare>),
     /// Copies a part into the agent.
     Use { path: Name, args: Vec<(Name, Expr)> },
-    Action { reflex: bool, name: Name, params: Vec<Param>, intent: Option<Name>, requires: Vec<Compare>, effects: Vec<Effect> },
+    Action {
+        reflex: bool,
+        name: Name,
+        params: Vec<Param>,
+        intent: Option<Name>,
+        requires: Vec<Compare>,
+        /// The names before every `is sensed` in the `requires`.
+        sensed: Vec<Name>,
+        effects: Vec<Effect>,
+    },
     /// Reflexes, in the order in which they get their turn.
     Fallback(Vec<Name>),
     Perceive { name: Name, rules: Vec<When> },
